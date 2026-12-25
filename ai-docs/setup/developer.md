@@ -3,16 +3,18 @@
 developer が準備の工程で上から順に行い、結果をこのファイルに書く。
 使う技術は `ai-docs/requirements.md` の「機能を実現するための開発環境」で決まったものに従う。決まっていなければ、始めずに PM に返す。
 
-- **確認日**: 未確認
-- **結果**: 未確認（使える / 一部使えない / 使えない）
+- **確認日**: 2026-12-25
+- **結果**: 使える（使える / 一部使えない / 使えない）
 
 ## 1. 必要なもの
 
 | 必要なもの | 使う目的 | 確認方法 | 結果 |
 |---|---|---|---|
-| Git for Windows | 変更の管理、Claude Code の Bash ツール | `git --version` | |
-| `superpowers` のスキル | テスト駆動、デバッグ、完了前の確認 | Skill ツールで `superpowers:test-driven-development` を呼び出せる | |
-| 言語・実行環境（要件で決定） | 実行とビルド | 技術が決まったら developer が書く | |
+| Git for Windows | 変更の管理、Claude Code の Bash ツール | `git --version` | ある（2.54.0） |
+| `superpowers` のスキル | テスト駆動、デバッグ、完了前の確認 | Skill ツールで `superpowers:test-driven-development` を呼び出せる | 使える（7.0.2） |
+| Node.js 24 以上 | 実行とビルド | `node --version` | ある（24.16.0） |
+| npm | 依存パッケージの管理 | `npm --version` | ある（12.0.1） |
+| Google Chrome | 画面のテスト（e2e） | `npm run test:e2e` でブラウザが起動する | ある |
 
 足りないものは自分で導入せず、名前と導入方法を PM に返す。導入はユーザーの了承を得てから行う。Git と superpowers の導入方法は `ai-docs/setup/pm.md` にある。
 プロジェクトの中だけに入る依存パッケージは、決まった技術に必要なものなら了承なしで入れてよい。
@@ -31,13 +33,13 @@ developer が準備の工程で上から順に行い、結果をこのファイ�
 
 | 目的 | コマンド |
 |---|---|
-| 依存の導入 | |
-| 起動 | |
-| テスト（すべて） | |
-| テスト（1ファイルだけ） | |
-| 画面のテスト（e2e） | |
-| lint・型検査 | |
-| ビルド | |
+| 依存の導入 | `npm ci`（パッケージを足すときは `npm install <名前>`） |
+| 起動 | `npm run dev`（表示された URL を開く。止めるときは Ctrl+C） |
+| テスト（すべて） | `npm test`（unit と integration。画面のテストは含まない） |
+| テスト（1ファイルだけ） | `npm test -- tests/unit/App.test.tsx` |
+| 画面のテスト（e2e） | `npm run test:e2e`（1ファイル、1つの画面幅だけなら `npm run test:e2e -- tests/e2e/smoke.spec.ts --project=mobile`） |
+| lint・型検査 | `npm run check`（ESLint、Prettier、`tsc` を順に実行。整形を直すのは `npm run format`） |
+| ビルド | `npm run build`（`dist/` に出力） |
 
 ## 4. src と tests の使い分け
 
@@ -72,3 +74,13 @@ developer が準備の工程で上から順に行い、結果をこのファイ�
 ## この環境で分かったこと
 
 次回も必要になる注意点だけを書く。
+
+- ルートの `index.html` は Vite が場所を決めている。画面の入口は `src/main.tsx`。
+- TypeScript は 6.0 系に固定している。`typescript-eslint` が 6.1 以上に対応していないため、対応するまで 7 に上げない。
+- `npm run test:e2e` は、ビルドした画面をポート 4173 で開き、1440px（`pc`）と 360px（`mobile`）の2つの幅で Chrome を動かす。ポートが使われていると失敗する。専用ブラウザは入れない（`npx playwright install` は実行しない）。
+- Vitest の `test` や `expect` は、使うファイルで `vitest` から読み込む。共通の準備は `tests/helpers/setup.ts` にある。
+- 型の設定は、`src/` が `tsconfig.app.json`、テストと設定ファイルが `tsconfig.test.json`。`src/` では Node.js の機能を使うと型検査で失敗する。
+- `src/` から `tests/` を読み込むと、ESLint が失敗する。
+- Markdown と `ai-docs/` は Prettier の対象外。
+- `tests/unit/App.test.tsx` と `tests/e2e/smoke.spec.ts` は環境確認用。最初の本物のテストができたら消す。`src/App.tsx` と `index.html` の「TODO」は仮の表示。
+- GitHub Pages で開くための `base` の設定は、まだ入れていない（T7 で行う）。

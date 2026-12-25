@@ -1,0 +1,10 @@
+dist/
+coverage/
+playwright-report/
+test-results/
+package-lock.json
+
+# 文書は担当者が書いたまま残す
+*.md
+ai-docs/
+.claude/

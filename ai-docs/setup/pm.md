@@ -3,20 +3,20 @@
 プロジェクトの開始時に、PM が質問を始める前に確認し、結果をこのファイルに書く。
 足りないものは、下のコマンドをまとめてユーザーに渡して導入を頼む。1つずつ頼まない。
 
-- **確認日**: 未確認
-- **結果**: 未確認（使える / 一部使えない / 使えない）
+- **確認日**: 2026-12-25
+- **結果**: 使える（使える / 一部使えない / 使えない）
 
 ## 必要なもの
 
 | 必要なもの | 使う役 | 確認方法 | 結果 |
 |---|---|---|---|
-| Git for Windows | 全員 | `git --version` | |
-| Python 3 | designer、PM | `python --version`。なければ `python3 --version`、`py -3 --version` | |
-| サブエージェント `designer` と `developer` | PM | 呼び出せるサブエージェントの一覧にある | |
-| `product`、`ai-shipping`、`agent-teams` | PM | スキルの一覧に `product:propose`、`ai-shipping:code-review`、`agent-teams:delegation` がある | |
-| `impeccable` | designer、PM | スキルの一覧に `impeccable:impeccable` がある | |
-| `ui-ux-pro-max` | designer、PM | スキルの一覧に `ui-ux-pro-max:ui-ux-pro-max` がある | |
-| `superpowers` | developer、PM | スキルの一覧に `superpowers:test-driven-development` がある | |
+| Git for Windows | 全員 | `git --version` | ある（2.54.0） |
+| Python 3 | designer、PM | `python --version`。なければ `python3 --version`、`py -3 --version` | ある（3.13.15、`python` で呼べる） |
+| サブエージェント `designer` と `developer` | PM | 呼び出せるサブエージェントの一覧にある | ある |
+| `product`、`ai-shipping`、`agent-teams` | PM | スキルの一覧に `product:propose`、`ai-shipping:code-review`、`agent-teams:delegation` がある | ある（e2e56378bf7b） |
+| `impeccable` | designer、PM | スキルの一覧に `impeccable:impeccable` がある | ある（4.13.20） |
+| `ui-ux-pro-max` | designer、PM | スキルの一覧に `ui-ux-pro-max:ui-ux-pro-max` がある | ある（2.15.0） |
+| `superpowers` | developer、PM | スキルの一覧に `superpowers:test-driven-development` がある | ある（7.0.2） |
 
 言語や実行環境は要件が決まってから、準備の工程で確認する。
 
