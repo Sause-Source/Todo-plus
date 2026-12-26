@@ -88,6 +88,8 @@ developer が準備の工程で上から順に行い、結果をこのファイ�
 - 画面のテストの並列は2に固定している（`playwright.config.ts` の `workers`）。全部で約4〜5分かかる。
 - `npm run preview` を動かしたままだと、ポートが違っても `npm run test:e2e` は始まらない（Vite が二重の起動を止める）。先に止める。
 - 時刻を決めて確かめるとき、e2e は `openWithEvents`（`tests/helpers/e2e.ts`）で6月10日（水）9:10 に開き、`page.clock.runFor` で進める。integration は `vi.useFakeTimers` を使う。
+- 端末の時計のまま確かめると、夜は「入らない」が付いて落ちる。予定を使わないテストでも、時刻を9:10にそろえる（e2e は `page.clock.setFixedTime(NOW)`、integration は `vi.setSystemTime`）。
+- 配置と判定の計算は、`tests/helpers/plans.ts` の補助で、画面と同じ順（変える、置き直す）に試せる。でたらめな組み合わせは種を固定してあるので、いつも同じ結果になる。
 - jsdom は大きさを測れず、`scrollIntoView` もない。時間割の高さ、重なり、スクロールの位置は e2e で確かめる。
 - スマホのキーボードは、e2e の `showKeyboard`（`tests/helpers/e2e.ts`）で、`visualViewport` の高さだけを縮めて再現する。
 - GitHub Pages で開くための `base` の設定は、まだ入れていない（T7 で行う）。

@@ -4,6 +4,7 @@ import {
   EVERY_DAY,
   isPhone,
   LONG_NAME,
+  NOW,
   openWithEvents,
   openWithItems,
   rows,
@@ -12,6 +13,9 @@ import {
   textField,
   timeField,
 } from '../helpers/e2e';
+
+// 夜に試すと「入らない」が付くので、時刻をそろえる
+test.beforeEach(({ page }) => page.clock.setFixedTime(NOW));
 
 const scrollTop = (page: Page) =>
   page.evaluate(() =>
@@ -181,6 +185,71 @@ for (const width of [360, 768, 899, 900, 1024, 1440]) {
   });
 }
 
+for (const width of [360, 768, 899, 900, 1024, 1440]) {
+  test(`${width}px: 選んだもののどの状態でも、はみ出し、欠け、小さい部品、薄い文字がない`, async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize({ width, height: 740 });
+    const check = async (state: string) => {
+      await showView(page, 'やりたいこと');
+      expect(await inspect(page), `${state}、一覧`).toEqual([]);
+      if (width >= 900) return;
+      await showView(page, '今日やること');
+      expect(await inspect(page), `${state}、時間割`).toEqual([]);
+      await showView(page, 'やりたいこと');
+    };
+    const pick = (name: string) =>
+      page
+        .getByRole('list', { name: 'やりたいこと' })
+        .getByRole('switch', { name, exact: true })
+        .click();
+
+    await openWithEvents(
+      page,
+      [
+        { name: '昼食', start: at(12), minutes: 60, repeat: EVERY_DAY },
+        { name: '打ち合わせ', start: at(10), minutes: 60 },
+      ],
+      { plain: 20 },
+    );
+    await check('まだ選んでいない');
+    for (const name of ['項目1', '項目2', LONG_NAME]) await pick(`今日やる: ${name}`);
+    await check('1件入らない');
+    await pick('今日やる: 項目4');
+    await textField(page).fill('項目');
+    await expect(page.getByRole('list', { name: 'もう書いてあるもの' })).toBeVisible();
+    expect(await inspect(page), 'もう書いてあるもの').toEqual([]);
+    await textField(page).fill('');
+    await page.keyboard.press('Escape');
+
+    await textField(page).fill('長い 13時間');
+    await page.keyboard.press('Enter');
+    await pick('今日やる: 長い');
+    await check('2件入らない');
+    await page.getByRole('button', { name: '入らない2件を今日から外す' }).click();
+    await expect(page.locator('.toast')).toBeVisible();
+    await check('外した');
+
+    // 項目1（9:10–9:50）の途中に予定を重ねる
+    await page.clock.setFixedTime(new Date(2026, 5, 10, 9, 20));
+    await textField(page).fill('来客 9:30-10:00');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.verdict')).toContainText('時間が重なっています');
+    await check('重なり');
+    await page.clock.setFixedTime(new Date(2026, 5, 10, 10, 30));
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(page.getByRole('button', { name: 'いまから並べ直す' })).toBeVisible();
+    await check('時間を過ぎた');
+    await pick(`今日やる: ${LONG_NAME}`);
+    await check('入らないものと、過ぎたもの');
+    await showView(page, '今日やること');
+    await page.getByLabel('1日のおわり').fill('11:20');
+    await check('使える時間の外');
+  });
+}
+
 test('一覧が、PC で12行以上、スマホで7行以上見える。一覧より上は200px以下', async ({ page }) => {
   await openWithItems(page, 50);
   const height = page.viewportSize()?.height ?? 0;
@@ -251,7 +320,7 @@ test('↑↓で移った行は、上の固定した部分に隠れない', async
   await textField(page).focus();
   for (let i = 0; i < 30; i++) await page.keyboard.press('ArrowDown');
   for (let i = 0; i < 20; i++) await page.keyboard.press('ArrowUp');
-  const focused = page.locator('[data-id="seed-10"]').getByRole('button').first();
+  const focused = page.locator('[data-id="seed-10"]').getByRole('switch');
   await expect(focused).toBeFocused();
   const top = await page.locator('.top').boundingBox();
   expect((await focused.boundingBox())?.y).toBeGreaterThanOrEqual(
@@ -277,7 +346,8 @@ for (const how of ['画面の高さが420px', '見えている高さだけが420
         expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(420);
       }
     };
-    await textField(page).fill('映画の感想 40分');
+    await textField(page).fill('項目 40分');
+    await expect(page.getByRole('list', { name: 'もう書いてあるもの' })).toBeVisible();
     await shrink();
     await reachable('.add .panel');
     await page.getByRole('switch', { name: '時刻を決める' }).click();

@@ -1,5 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { createStore } from '../../src/storage/store';
 import { addItem, deleteItem, writeContent } from '../../src/todo/items';
 import { FakeStorage } from '../helpers/fakeStorage';
@@ -16,6 +16,15 @@ const editButton = (name: string) =>
 const dialog = () => screen.getByRole('dialog', { name: '直す' });
 const toast = () => document.querySelector('.toast');
 const nameField = () => within(dialog()).getByRole('textbox', { name: '名前' });
+
+// 夜に試すと「入らない」が付くので、時刻をそろえる
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(2026, 5, 10, 9, 10));
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe('R1: 書く', () => {
   test('名前と時間を続けて書いて Enter を押すと、一番上に入り、そのまま次を書ける', async () => {
@@ -406,6 +415,8 @@ describe('R12: キーボードだけで使える', () => {
     const { user } = renderApp();
     await user.type(textField(), '洗濯{Enter}読書{Enter}');
     await user.keyboard('{ArrowDown}');
+    expect(screen.getByRole('switch', { name: '今日やる: 読書' })).toHaveFocus();
+    await user.tab();
     expect(editButton('読書')).toHaveFocus();
     await user.keyboard('{ArrowDown}');
     expect(editButton('洗濯')).toHaveFocus();

@@ -14,9 +14,17 @@
   --accent-strong: #17568f;
   --accent-press: #124573;
   --accent-bg: #e8f1fa;
+  --accent-line: #bbd3ec;
+  --selected: #f4f8fc;
   --selection: #cfe2f5;
   --ng: #b42d26;
   --ng-bg: #fdeceb;
+  --ok: #2b6e4f;
+  --warn: #855000;
+  --warn-bg: #fbf1dc;
+  --warn-line: #ddbe7a;
+  /* 1日の帯の予定 */
+  --busy: #a5a39d;
   --veil: rgba(15, 15, 15, 0.32);
   --shadow: 0 8px 28px rgba(15, 15, 15, 0.16), 0 1px 3px rgba(15, 15, 15, 0.12);
 

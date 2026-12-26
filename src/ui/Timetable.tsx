@@ -5,15 +5,16 @@ import {
   useReducer,
   useRef,
   useState,
-  useSyncExternalStore,
   type CSSProperties,
   type RefObject,
 } from 'react';
-import { type Event, type Item, spanOf } from '../todo/items';
-import { arrangeColumns, freeSpans, type Span } from '../todo/schedule';
+import type { Item } from '../todo/items';
+import type { Plan, TaskState } from '../todo/plan';
+import { arrangeColumns, type Span } from '../todo/schedule';
 import { formatClock, formatMinutes } from '../todo/time';
-import { type Clock, minuteOn } from './clock';
+import { type Clock, useMinute } from './clock';
 import { DayRange } from './DayRange';
+import { Icon, type IconName } from './Icon';
 import { createTimeScale, type TimeScale } from './timeScale';
 
 export const blockButtonId = (itemId: string) => `block-${itemId}`;
@@ -25,6 +26,13 @@ const LINE_HEIGHT = 20;
 const MIN_GAP_MINUTES = 15;
 const MIN_GAP_HEIGHT = 24;
 const TALL_GAP_HEIGHT = 200;
+
+/** タスクの面の色と、時間の横に出す印と文字 */
+const STATES: Partial<Record<TaskState, { className: string; icon: IconName; text: string }>> = {
+  late: { className: 'late', icon: 'clock', text: '時間を過ぎました' },
+  overlap: { className: 'hit', icon: 'warn', text: '重なり' },
+  outside: { className: 'hit', icon: 'warn', text: '使える時間の外' },
+};
 
 /** 名前のほかに要る高さ。横に並んで細くなったものは、部品が縦に並ぶ */
 function extraHeight(columns: number, width: number): number {
@@ -45,6 +53,8 @@ interface Drawn {
   scale: TimeScale;
   /** スクロールしていないときの、軸の上端の位置 */
   top: number;
+  /** 見えている範囲の上端 */
+  viewTop: number;
   now: number;
   day: number;
 }
@@ -54,9 +64,9 @@ interface TimetableProps {
   day: number;
   /** 書いている途中か、編集の途中。勝手にスクロールしない */
   busy: boolean;
-  /** 今日の予定。置いた順 */
-  events: Event[];
-  usable: Span;
+  planAt: (now: number) => Plan;
+  /** 選んだばかりの項目。見えるまで、最小限だけスクロールする */
+  reveal: { itemId: string } | null;
   /** いま書いた項目。少しの間、目立たせる */
   newId: string | null;
   isPhone: boolean;
@@ -66,40 +76,42 @@ interface TimetableProps {
   /** 前に見ていた位置。なければ、いまの線が見える所を出す */
   initialScroll: number | undefined;
   onEdit: (item: Item, openerId: string) => void;
-  onSkip: (item: Item) => void;
+  onDrop: (item: Item) => void;
   onUsable: (usable: Span) => void;
 }
 
 export function Timetable(props: TimetableProps) {
-  const { clock, day, busy, events, usable, newId, isPhone, topRef, bottomRef } = props;
-  const { initialScroll, onEdit, onSkip, onUsable } = props;
-  const now = useSyncExternalStore(clock.subscribe, () => minuteOn(clock, day));
+  const { clock, day, busy, planAt, reveal, newId, isPhone, topRef, bottomRef } = props;
+  const { initialScroll, onEdit, onDrop, onUsable } = props;
+  const now = useMinute(clock, day);
+  const plan = planAt(now);
+  const { usable } = plan;
   const rootRef = useRef<HTMLElement>(null);
   const timelineRef = useRef<HTMLDivElement>(null);
   const drawn = useRef<Drawn>(null);
   /** 最後に見ていた位置。時間割が短くなると、描いた時点でブラウザがスクロールを詰めてしまう */
   const lastScroll = useRef(0);
+  const lastReveal = useRef(reveal);
   const [measured, setMeasured] = useState<Measured>({ width: 0, lines: {} });
   /** 測った値で描いてあるか。違えば、すぐに描き直すので、スクロールの位置はまだ決めない */
   const isSettled = useRef(false);
   const [resizes, remeasure] = useReducer((count: number) => count + 1, 0);
 
   const blocks = useMemo(() => {
-    const columns = arrangeColumns(events.map(spanOf));
-    return events
-      .map((event, i) => {
+    const columns = arrangeColumns(plan.blocks);
+    return plan.blocks
+      .map((block, i) => {
         const { column = 0, columns: count = 1 } = columns[i] ?? {};
-        const nameHeight = (measured.lines[event.id] ?? 1) * LINE_HEIGHT;
+        const nameHeight = (measured.lines[block.item.id] ?? 1) * LINE_HEIGHT;
         return {
-          event,
-          ...spanOf(event),
+          ...block,
           column,
           columns: count,
           minHeight: nameHeight + extraHeight(count, measured.width),
         };
       })
       .sort((a, b) => a.start - b.start || a.column - b.column);
-  }, [events, measured]);
+  }, [plan.blocks, measured]);
 
   // 使える時間、いま、すべての項目が入る範囲を、1時間単位に広げる
   const from =
@@ -140,7 +152,9 @@ export function Timetable(props: TimetableProps) {
     const top = timeline.getBoundingClientRect().top + scroller.scrollTop;
     timeline.classList.add('settled');
     const before = drawn.current;
-    drawn.current = { scale, top, now, day };
+    drawn.current = { scale, top, viewTop, now, day };
+    const revealed = lastReveal.current === reveal ? null : reveal;
+    lastReveal.current = reveal;
 
     const showNow = () => {
       const y = top + scale.y(now) - viewTop;
@@ -158,15 +172,23 @@ export function Timetable(props: TimetableProps) {
       return y >= viewTop + 4 && y <= viewBottom - 12;
     };
     const sawNow = seesNow(before);
-    // 一番上に見えていた時刻を、同じ高さに残す
+    // 一番上に見えていた時刻を、同じ高さに残す。上の判定の高さが変わった分も打ち消す
     const isAtEnd = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1;
     const scrolled = isAtEnd
       ? Math.max(scroller.scrollTop, lastScroll.current)
       : scroller.scrollTop;
-    const seen = viewTop + scrolled - before.top;
+    const seen = before.viewTop + scrolled - before.top;
     if (seen > 0 && seen < before.scale.height) {
-      const moved = top + scale.y(before.scale.time(seen)) - (viewTop + scroller.scrollTop);
+      const moved = top + scale.y(before.scale.time(seen)) - (before.viewTop + scroller.scrollTop);
       if (Math.abs(moved) > 0.5) scroller.scrollTop += moved;
+    }
+    const chosen = revealed && blocks.find(({ item }) => item.id === revealed.itemId);
+    if (chosen) {
+      const offset = top - scroller.scrollTop;
+      const above = offset + scale.y(chosen.start) - (viewTop + 8);
+      const below = offset + scale.y(chosen.end) - (viewBottom - 8);
+      if (above < 0) scroller.scrollTop += above;
+      else if (below > 0) scroller.scrollTop += Math.min(below, above);
     }
     if (before.now !== now && sawNow && !busy && !seesNow(drawn.current)) showNow();
   });
@@ -183,10 +205,10 @@ export function Timetable(props: TimetableProps) {
   const hours: number[] = [];
   for (let time = from; time <= to; time += HOUR) hours.push(time);
   const labels = blocks.filter((block) => block.columns === 1).map((block) => scale.y(block.start));
-  /** 予定の時刻と重なる所は、1時間ごとの時刻を省く */
+  /** 項目の時刻と重なる所は、1時間ごとの時刻を省く */
   const isCovered = (y: number) => labels.some((label) => y > label - 6 && y < label + 34);
 
-  const gaps = freeSpans(usable, now, blocks)
+  const gaps = plan.free
     .map(({ start, end }) => ({
       minutes: end - start,
       top: scale.y(start),
@@ -226,8 +248,10 @@ export function Timetable(props: TimetableProps) {
         </div>
         {blocks.length > 0 && (
           <ul aria-label="時間割">
-            {blocks.map(({ event, start, end, column, columns }) => {
-              const { id, content } = event;
+            {blocks.map(({ item, task, start, end, column, columns }) => {
+              const { id, content } = item;
+              const state = task?.state && STATES[task.state];
+              const isNarrow = columns > 1;
               const top = scale.y(start);
               const style = {
                 top: top + 1,
@@ -239,10 +263,12 @@ export function Timetable(props: TimetableProps) {
                 <li
                   key={id}
                   data-block={id}
-                  className={`block ${columns > 1 ? 'narrow' : ''} ${id === newId ? 'new' : ''}`}
+                  className={`block ${task ? 'task' : ''} ${state?.className ?? ''} ${
+                    isNarrow ? 'narrow' : ''
+                  } ${id === newId ? 'new' : ''}`}
                   style={style}
                 >
-                  {columns === 1 && (
+                  {!isNarrow && (
                     <span className="block-time" aria-hidden="true">
                       {formatClock(start)}
                     </span>
@@ -253,11 +279,21 @@ export function Timetable(props: TimetableProps) {
                     className="block-name"
                     title="名前や時間を直す"
                     aria-haspopup="dialog"
-                    onClick={() => onEdit(event, blockButtonId(id))}
+                    onClick={() => onEdit(item, blockButtonId(id))}
                   >
                     <span className="name">{content.name}</span>
-                    <span className="block-span">
-                      {formatClock(start)}–{formatClock(end)}
+                    <span className="block-meta">
+                      <span className="block-span">
+                        {!task || isNarrow
+                          ? `${formatClock(start)}–${formatClock(end)}`
+                          : `${content.estimated ? '仮 ' : ''}${formatMinutes(content.minutes)}`}
+                      </span>
+                      {state && (
+                        <span className="block-state">
+                          <Icon name={state.icon} small />
+                          {state.text}
+                        </span>
+                      )}
                     </span>
                   </button>
                   <button
@@ -266,7 +302,7 @@ export function Timetable(props: TimetableProps) {
                     className="button skip"
                     title="今日から外す。一覧には残ります"
                     aria-label={`${content.name}を今日から外す`}
-                    onClick={() => onSkip(event)}
+                    onClick={() => onDrop(item)}
                   >
                     <span>外す</span>
                   </button>

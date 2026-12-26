@@ -1,13 +1,18 @@
-import type { KeyboardEvent, ReactNode } from 'react';
+import { type KeyboardEvent, memo, type ReactNode, useSyncExternalStore } from 'react';
 import { formatDate, repeatLabel } from '../todo/days';
-import { type Event, isEvent, type Item, occursOn, spanOf } from '../todo/items';
+import { type Event, isEvent, isTask, type Item, occursOn, spanOf } from '../todo/items';
+import type { Plan } from '../todo/plan';
 import { formatClock, formatMinutes } from '../todo/time';
-import { Icon } from './Icon';
+import { ChooseSwitch } from './ChooseSwitch';
+import { type Clock, minuteOn } from './clock';
+import { Icon, type IconName } from './Icon';
 
 /** 行の中の部品。フォーカスを移すときに、この id で探す */
+export const chooseSwitchId = (itemId: string) => `choose-${itemId}`;
 export const nameButtonId = (itemId: string) => `name-${itemId}`;
 export const deleteButtonId = (itemId: string) => `delete-${itemId}`;
 const backButtonId = (itemId: string) => `back-${itemId}`;
+const PART_IDS = [chooseSwitchId, nameButtonId, deleteButtonId, backButtonId];
 
 /** 一覧に出す順。書いたものは新しい順、予定ははじまりの早い順 */
 export function listOrder(items: Item[]): { wishes: Item[]; events: Event[] } {
@@ -17,31 +22,145 @@ export function listOrder(items: Item[]): { wishes: Item[]; events: Event[] } {
   };
 }
 
-interface ItemListProps {
-  items: Item[];
-  /** 今日の日付（`dayOf` の番号） */
-  day: number;
-  /** いま書いた項目。少しの間、目立たせる */
-  newId: string | null;
+/** 時間の下に出す、今日の時間割での様子 */
+interface Note {
+  text: string;
+  tone: 'plain' | 'unfit' | 'late';
+}
+const NOTE_ICONS: Partial<Record<Note['tone'], IconName>> = { unfit: 'warn', late: 'clock' };
+
+function notesOf(wishes: Item[], { tasks, room }: Plan): (Note | null)[] {
+  const planned = new Map(tasks.map((task) => [task.item, task]));
+  return wishes.map((item) => {
+    const task = planned.get(item as (typeof tasks)[number]['item']);
+    // 選ぶ前でも、いまの空きに入らないと分かるようにする
+    if (!task) return item.content.minutes > room ? { text: '入らない', tone: 'plain' } : null;
+    if (task.start === null) return { text: '入らない', tone: 'unfit' };
+    if (task.state === 'late') return { text: '過ぎました', tone: 'late' };
+    return { text: `${formatClock(task.start)}から`, tone: 'plain' };
+  });
+}
+
+interface RowActions {
+  onChoose: (item: Item) => void;
   onEdit: (item: Item, openerId: string) => void;
   onDelete: (item: Item) => void;
   /** 今日だけ外した予定を戻す */
   onBack: (item: Item) => void;
+}
+
+interface RowProps extends Pick<RowActions, 'onEdit' | 'onDelete'> {
+  item: Item;
+  className: string;
+  lead: ReactNode;
+  children: ReactNode;
+}
+
+function Row({ item, className, lead, children, onEdit, onDelete }: RowProps) {
+  const { id, content } = item;
+  return (
+    <li data-id={id} className={`row ${className}`}>
+      {lead}
+      <button
+        type="button"
+        id={nameButtonId(id)}
+        className="row-name"
+        title="名前や時間を直す"
+        aria-haspopup="dialog"
+        onClick={() => onEdit(item, nameButtonId(id))}
+      >
+        {children}
+      </button>
+      <button
+        type="button"
+        id={deleteButtonId(id)}
+        className="delete"
+        title="削除"
+        aria-label={`${content.name}を削除`}
+        onClick={() => onDelete(item)}
+      >
+        <Icon name="trash" />
+      </button>
+    </li>
+  );
+}
+
+interface WishRowProps extends Pick<RowActions, 'onChoose' | 'onEdit' | 'onDelete'> {
+  item: Item;
+  isChosen: boolean;
+  isNew: boolean;
+  note: string | undefined;
+  tone: Note['tone'] | undefined;
+}
+
+/** 1分ごとの更新で、変わらない行を描き直さない */
+const WishRow = memo(function WishRow(props: WishRowProps) {
+  const { item, isChosen, isNew, note, tone, onChoose, onEdit, onDelete } = props;
+  const { id, content } = item;
+  const icon = tone && NOTE_ICONS[tone];
+  return (
+    <Row
+      item={item}
+      className={`wish ${isChosen ? 'chosen' : ''} ${isNew ? 'new' : ''}`}
+      onEdit={onEdit}
+      onDelete={onDelete}
+      lead={
+        <ChooseSwitch
+          id={chooseSwitchId(id)}
+          name={content.name}
+          checked={isChosen}
+          onSwitch={() => onChoose(item)}
+        />
+      }
+    >
+      <span className="name">{content.name}</span>
+      <span className="time">
+        {content.estimated && <small>仮 </small>}
+        {formatMinutes(content.minutes)}
+        {note && (
+          <span className={`note ${tone}`}>
+            {icon && <Icon name={icon} small />}
+            {note}
+          </span>
+        )}
+      </span>
+    </Row>
+  );
+});
+
+interface ItemListProps extends RowActions {
+  items: Item[];
+  /** 今日の日付（`dayOf` の番号） */
+  day: number;
+  clock: Clock;
+  planAt: (now: number) => Plan;
+  /** いま書いた項目。少しの間、目立たせる */
+  newId: string | null;
   /** 一番上の行で ↑ を押した */
   onUp: () => void;
 }
 
 export function ItemList(props: ItemListProps) {
-  const { items, day, newId, onEdit, onDelete, onBack, onUp } = props;
+  const { items, day, clock, planAt, newId, onChoose, onEdit, onDelete, onBack, onUp } = props;
   const { wishes, events } = listOrder(items);
   const ids = [...wishes, ...events].map((item) => item.id);
+  // 時刻が進んでも、出す文字が変わったときだけ描き直す
+  const notes = JSON.parse(
+    useSyncExternalStore(clock.subscribe, () =>
+      JSON.stringify(notesOf(wishes, planAt(minuteOn(clock, day)))),
+    ),
+  ) as (Note | null)[];
 
   /** ↑↓ で、同じ部品のある隣の行へ移る */
-  const moveFocus = (event: KeyboardEvent, id: string, idOf: (itemId: string) => string) => {
+  const moveFocus = (event: KeyboardEvent) => {
     if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+    const { id } = event.target as HTMLElement;
+    const row = (event.target as HTMLElement).closest<HTMLElement>('[data-id]')?.dataset.id ?? '';
+    const idOf = PART_IDS.find((idOf) => idOf(row) === id);
+    if (!idOf) return;
     event.preventDefault();
     const isUp = event.key === 'ArrowUp';
-    const index = ids.indexOf(id);
+    const index = ids.indexOf(row);
     const others = isUp ? ids.slice(0, index).reverse() : ids.slice(index + 1);
     for (const other of others) {
       const button = document.getElementById(idOf(other));
@@ -52,51 +171,6 @@ export function ItemList(props: ItemListProps) {
     if (isUp) onUp();
   };
 
-  const row = (item: Item, className: string, lead: ReactNode, body: ReactNode) => {
-    const { id, content } = item;
-    return (
-      <li key={id} data-id={id} className={`row ${className} ${id === newId ? 'new' : ''}`}>
-        {lead}
-        <button
-          type="button"
-          id={nameButtonId(id)}
-          className="row-name"
-          title="名前や時間を直す"
-          aria-haspopup="dialog"
-          onClick={() => onEdit(item, nameButtonId(id))}
-          onKeyDown={(event) => moveFocus(event, id, nameButtonId)}
-        >
-          {body}
-        </button>
-        <button
-          type="button"
-          id={deleteButtonId(id)}
-          className="delete"
-          title="削除"
-          aria-label={`${content.name}を削除`}
-          onClick={() => onDelete(item)}
-          onKeyDown={(event) => moveFocus(event, id, deleteButtonId)}
-        >
-          <Icon name="trash" />
-        </button>
-      </li>
-    );
-  };
-
-  const wishRow = (item: Item) =>
-    row(
-      item,
-      'wish',
-      null,
-      <>
-        <span className="name">{item.content.name}</span>
-        <span className="time">
-          {item.content.estimated && <small>仮 </small>}
-          {formatMinutes(item.content.minutes)}
-        </span>
-      </>,
-    );
-
   const eventRow = (item: Event) => {
     const { id, content, today } = item;
     const { start, end } = spanOf(item);
@@ -105,27 +179,32 @@ export function ItemList(props: ItemListProps) {
     const note = isSkipped ? '今日は外した' : content.repeat && !isToday && '今日はない';
     // 過ぎた日の予定は、今日のものと見分けられるように、日付を出す
     const once = isToday || content.date === undefined ? '今日だけ' : formatDate(content.date);
-    return row(
-      item,
-      'event',
-      isSkipped ? (
-        <button
-          type="button"
-          id={backButtonId(id)}
-          className="button back"
-          title="今日の時間割に戻す"
-          aria-label={`${content.name}を今日に戻す`}
-          onClick={() => onBack(item)}
-          onKeyDown={(event) => moveFocus(event, id, backButtonId)}
-        >
-          戻す
-        </button>
-      ) : (
-        <span className="lead">
-          <Icon name="calendar" />
-        </span>
-      ),
-      <>
+    return (
+      <Row
+        key={id}
+        item={item}
+        className={`event ${id === newId ? 'new' : ''}`}
+        onEdit={onEdit}
+        onDelete={onDelete}
+        lead={
+          isSkipped ? (
+            <button
+              type="button"
+              id={backButtonId(id)}
+              className="button back"
+              title="今日の時間割に戻す"
+              aria-label={`${content.name}を今日に戻す`}
+              onClick={() => onBack(item)}
+            >
+              戻す
+            </button>
+          ) : (
+            <span className="lead">
+              <Icon name="calendar" />
+            </span>
+          )
+        }
+      >
         <span>
           <span className="name">{content.name}</span>
           <span className="when">
@@ -137,14 +216,28 @@ export function ItemList(props: ItemListProps) {
           {formatClock(start)}–{formatClock(end)}
           {note && <small>{note}</small>}
         </span>
-      </>,
+      </Row>
     );
   };
 
   return (
-    <>
+    <div onKeyDown={moveFocus}>
       {wishes.length > 0 ? (
-        <ul aria-label="やりたいこと">{wishes.map(wishRow)}</ul>
+        <ul aria-label="やりたいこと">
+          {wishes.map((item, i) => (
+            <WishRow
+              key={item.id}
+              item={item}
+              isChosen={isTask(item)}
+              isNew={item.id === newId}
+              note={notes[i]?.text}
+              tone={notes[i]?.tone}
+              onChoose={onChoose}
+              onEdit={onEdit}
+              onDelete={onDelete}
+            />
+          ))}
+        </ul>
       ) : (
         <div className="empty">
           <strong>思いついたことを、上に書いてください</strong>
@@ -159,6 +252,6 @@ export function ItemList(props: ItemListProps) {
           <ul aria-label="時刻の決まった予定">{events.map(eventRow)}</ul>
         </>
       )}
-    </>
+    </div>
   );
 }

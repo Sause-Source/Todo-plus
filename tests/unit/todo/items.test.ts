@@ -5,15 +5,18 @@ import {
   type Doc,
   addItem,
   bringBack,
+  choose,
   dayWindow,
   deleteItem,
   eventsOn,
+  isTask,
   mergeDocs,
   parseDoc,
   restoreToday,
   sameDoc,
   setDayWindow,
   skipToday,
+  unchoose,
   withDate,
   writeContent,
 } from '../../../src/todo/items';
@@ -244,8 +247,62 @@ describe('R5: 置いた順', () => {
   });
 });
 
+describe('R4: 今日やることに選ぶ、外す', () => {
+  const chosen = (doc: Doc) => doc.items.filter(isTask).map((item) => item.content.name);
+  const pick = (doc: Doc, id: string, now: number) => choose(doc, itemOf(doc, id), MONDAY, now);
+
+  test('選んでも、外しても、一覧の並びは変わらない。選んだ日が残る', () => {
+    const doc = pick(two, 'a', 300);
+    expect(names(doc)).toEqual(['読書', '洗濯']);
+    expect(chosen(doc)).toEqual(['洗濯']);
+    expect(itemOf(doc, 'a').today?.chosen?.day).toBe(MONDAY);
+    const dropped = unchoose(doc, [itemOf(doc, 'a')], 400);
+    expect(names(dropped)).toEqual(['読書', '洗濯']);
+    expect(chosen(dropped)).toEqual([]);
+  });
+
+  test('時計が戻っていても、後から選んだものが後の順番になる', () => {
+    const doc = pick(pick(two, 'a', 300), 'b', 5);
+    expect(itemOf(doc, 'b').today?.chosen?.order).toBeGreaterThan(
+      itemOf(doc, 'a').today?.chosen?.order ?? Infinity,
+    );
+  });
+
+  test('片方で名前を直し、もう片方で選んでも、両方が残る', () => {
+    const a = itemOf(two, 'a');
+    const merged = mergeDocs(writeContent(two, a, input('直した'), 300), pick(two, 'a', 400));
+    expect(chosen(merged)).toEqual(['直した']);
+  });
+
+  test('時刻を決めると選んだことが消え、同じ編集の中で戻すと、元の順番のまま戻る', () => {
+    const doc = pick(pick(two, 'a', 300), 'b', 310);
+    const a = itemOf(doc, 'a');
+    const asEvent = writeContent(doc, a, event('洗濯', 700, { date: MONDAY }), 400);
+    expect(chosen(asEvent)).toEqual(['読書']);
+    expect(itemOf(asEvent, 'a').today?.chosen).toBeUndefined();
+    const back = writeContent(asEvent, a, input('洗濯', 50), 500);
+    expect(itemOf(back, 'a').today?.chosen).toEqual(a.today?.chosen);
+    // 別の編集で戻しても、選んだことにはならない
+    const later = writeContent(asEvent, itemOf(asEvent, 'a'), input('洗濯'), 600);
+    expect(chosen(later)).toEqual(['読書']);
+  });
+
+  test('今日だけ外した予定をやりたいことに変えて選ぶと、外したことは忘れる', () => {
+    const doc = addItem(EMPTY_DOC, event('昼食', 720, { date: MONDAY }), 100, 'e');
+    const skipped = skipToday(doc, itemOf(doc, 'e'), MONDAY, 200);
+    const wish = writeContent(skipped, itemOf(skipped, 'e'), input('昼食'), 300);
+    const again = writeContent(
+      pick(wish, 'e', 400),
+      itemOf(wish, 'e'),
+      event('昼食', 720, { date: MONDAY }),
+      500,
+    );
+    expect(eventsOn(again.items, MONDAY)).toHaveLength(1);
+  });
+});
+
 describe('R9: 前の版の内容と、壊れた内容', () => {
-  const stored = (content: object, extra: object = {}) =>
+  const stored = (content: object, extra: object = {}, item: object = {}) =>
     JSON.stringify({
       version: 1,
       items: [
@@ -253,6 +310,7 @@ describe('R9: 前の版の内容と、壊れた内容', () => {
           id: 'a',
           createdAt: 1,
           content: { at: 1, name: '洗濯', minutes: 30, estimated: true, ...content },
+          ...item,
         },
       ],
       deleted: {},
@@ -283,6 +341,8 @@ describe('R9: 前の版の内容と、壊れた内容', () => {
     ['時刻が文字', stored({ start: '9:00' })],
     ['くり返しに、ない曜日', stored({ start: 600, repeat: [9] })],
     ['日付が文字', stored({ start: 600, date: 'x' })],
+    ['選んだ順がない', stored({}, {}, { today: { at: 1, chosen: { day: 5 } } })],
+    ['置いた時刻が文字', stored({}, {}, { slot: { at: 1, day: 5, placedAt: 1, start: '9:00' } })],
     ['使える時間が逆', stored({}, { day: { at: 1, start: 900, end: 600 } })],
     ['使える時間に時刻がない', stored({}, { day: { start: 1 } })],
   ])('%sなら、読めない内容として扱う', (_, text) => {

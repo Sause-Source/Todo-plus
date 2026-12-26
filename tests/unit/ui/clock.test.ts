@@ -43,6 +43,18 @@ describe('R6: 時計', () => {
     stop();
   });
 
+  test('操作の前に合わせると、待たずに合い、変わったときだけ知らせる', () => {
+    const clock = createClock();
+    const listener = vi.fn();
+    const stop = clock.subscribe(listener);
+    vi.setSystemTime(new Date(2026, 5, 10, 9, 14));
+    clock.refresh();
+    expect(clock.getMinute()).toBe(at(9, 14));
+    clock.refresh();
+    expect(listener).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
   test('日付が前の日に戻ったら、日付は戻さず、時刻だけを合わせる', () => {
     const clock = createClock();
     const stop = clock.subscribe(() => undefined);

@@ -88,7 +88,12 @@ export async function openWithEvents(
 
 /** スマホなら、画面を切り替える。PC では、どちらもいつも見えている */
 export async function showView(page: Page, name: 'やりたいこと' | '今日やること') {
-  if (isPhone(page)) await page.getByRole('button', { name, exact: true }).click();
+  // 「今日やること」には、件数が付く
+  if (isPhone(page))
+    await page
+      .getByRole('navigation')
+      .getByRole('button', { name: new RegExp(`^${name}`) })
+      .click();
 }
 
 /** 時間割の中の予定 */

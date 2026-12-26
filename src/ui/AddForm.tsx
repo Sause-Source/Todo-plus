@@ -16,8 +16,10 @@ import {
   touchParts,
   typeDraftText,
 } from '../todo/draft';
-import type { ContentInput } from '../todo/items';
+import { type ContentInput, findWritten, type Item, isTask } from '../todo/items';
 import { toInput } from '../todo/parts';
+import { formatMinutes } from '../todo/time';
+import { ChooseSwitch } from './ChooseSwitch';
 import { ErrorText } from './ErrorText';
 import { handleFormEnter, isComposing, keepFocusOnPress } from './forms';
 import { PartsFields } from './PartsFields';
@@ -29,12 +31,15 @@ const MIN_PANEL_HEIGHT = 96;
 
 interface AddFormProps {
   draft: Draft;
+  items: Item[];
   /** 部品が開いているか */
   open: boolean;
   textRef: RefObject<HTMLInputElement | null>;
   onDraft: (draft: Draft) => void;
   onOpen: (open: boolean) => void;
   onAdd: (input: ContentInput) => void;
+  /** もう書いてあるものの「今日やる」を切り替えた */
+  onChoose: (item: Item) => void;
   /** 「時刻を決める」を初めて入れたときのはじまり */
   suggestStart: (minutes: number) => number;
   /** 欄が空のときに ↓ を押した */
@@ -42,7 +47,8 @@ interface AddFormProps {
 }
 
 export function AddForm(props: AddFormProps) {
-  const { draft, open, textRef, onDraft, onOpen, onAdd, suggestStart, onDown } = props;
+  const { draft, items, open, textRef, onDraft, onOpen, onAdd, onChoose } = props;
+  const { suggestStart, onDown } = props;
   const isPhone = useIsPhone();
   const formRef = useRef<HTMLFormElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -55,6 +61,7 @@ export function AddForm(props: AddFormProps) {
   const reading = readDraft(draft);
   const error = showErrors ? draftError(draft) : null;
   const panelOpen = open && isDirty(draft);
+  const written = panelOpen ? findWritten(items, reading.name) : [];
 
   // 部品を、見えている範囲に収める
   const fitPanel = useCallback(() => {
@@ -197,6 +204,29 @@ export function AddForm(props: AddFormProps) {
                   <span>{word.text}</span>
                 </button>
               ))}
+            </div>
+          )}
+          {written.length > 0 && (
+            <div className="written" data-enter-submits>
+              <span id="written">もう書いてあるもの</span>
+              <ul aria-labelledby="written">
+                {written.map((item) => (
+                  <li key={item.id}>
+                    <ChooseSwitch
+                      name={item.content.name}
+                      checked={isTask(item)}
+                      onSwitch={() => onChoose(item)}
+                    />
+                    <span>
+                      {item.content.name}
+                      <small>
+                        {item.content.estimated && '仮 '}
+                        {formatMinutes(item.content.minutes)}
+                      </small>
+                    </span>
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
         </div>

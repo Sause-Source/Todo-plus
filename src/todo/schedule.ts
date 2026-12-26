@@ -28,12 +28,28 @@ export function freeSpans(day: Span, now: number, busy: Span[]): Span[] {
 }
 
 /** `minutes` が続けて入る、最も早い時刻。なければ null */
-export function firstFit(minutes: number, day: Span, now: number, busy: Span[]): number | null {
-  for (const { start, end } of freeSpans(day, now, busy)) {
-    if (roundUp(start) + minutes <= end) return roundUp(start);
-  }
-  return null;
+export function fitIn(free: Span[], minutes: number): number | null {
+  const span = free.find(({ start, end }) => roundUp(start) + minutes <= end);
+  return span ? roundUp(span.start) : null;
 }
+
+export const firstFit = (minutes: number, day: Span, now: number, busy: Span[]) =>
+  fitIn(freeSpans(day, now, busy), minutes);
+
+/** 続けて入る、最も長い時間。これより長いものは入らない */
+export const longestFit = (free: Span[]) =>
+  Math.max(0, ...free.map(({ start, end }) => end - roundUp(start)));
+
+/** 空きから、置いた時間を除く */
+export const takeOut = (free: Span[], taken: Span): Span[] =>
+  free.flatMap((span) =>
+    overlaps(span, taken)
+      ? [
+          { start: span.start, end: taken.start },
+          { start: taken.end, end: span.end },
+        ].filter(({ start, end }) => start < end)
+      : [span],
+  );
 
 export interface Column {
   /** 左から何番目か。左端が0 */

@@ -616,13 +616,13 @@ test('予定の追加は、読み上げにも伝える', async () => {
   );
 });
 
-test('T2 の画面に、まだ動かない部品を置かない', async () => {
+test('まだ動かない部品を置かない', async () => {
   const { user } = renderApp();
   await write(user, '洗濯');
   await write(user, '昼食 12:00');
   await user.type(textField(), '読書');
   expect(timeField()).toBeInTheDocument();
   expect(
-    screen.queryByText(/今日やる|収まり|確定|今日をリセット|並べ直す|ログイン|くり返す/),
+    screen.queryByText(/確定|今日をリセット|空きに移す|完了|ログイン|くり返す/),
   ).not.toBeInTheDocument();
 });

@@ -11,6 +11,8 @@ export interface Clock {
   getDay: () => number;
   /** 0:00 からの分 */
   getMinute: () => number;
+  /** 端末の時計に、いますぐ合わせる */
+  refresh: () => void;
   subscribe: (listener: () => void) => () => void;
 }
 
@@ -27,17 +29,20 @@ export function createClock(): Clock {
     minute = now.getHours() * 60 + now.getMinutes();
   };
   read();
+  const refresh = () => {
+    const before = [day, minute];
+    read();
+    if (before[0] === day && before[1] === minute) return;
+    for (const listener of listeners) listener();
+  };
 
   const start = () => {
     let timer: number;
     const check = () => {
-      const before = [day, minute];
-      read();
       window.clearTimeout(timer);
       // 分の変わり目に合わせて起きる
       timer = window.setTimeout(check, MINUTE_MS - (Date.now() % MINUTE_MS) + 20);
-      if (before[0] === day && before[1] === minute) return;
-      for (const listener of listeners) listener();
+      refresh();
     };
     check();
     const stopWatching = onWake(check);
@@ -50,6 +55,7 @@ export function createClock(): Clock {
   return {
     getDay: () => day,
     getMinute: () => minute,
+    refresh,
     subscribe(listener) {
       listeners.add(listener);
       stop ??= start();
@@ -70,6 +76,10 @@ export function useShownDay(clock: Clock, busy: boolean): number {
   if (!busy && shown !== today) setShown(today);
   return shown;
 }
+
+/** `shownDay` を画面に出している間の、いまの時刻。変わると描き直す */
+export const useMinute = (clock: Clock, shownDay: number) =>
+  useSyncExternalStore(clock.subscribe, () => minuteOn(clock, shownDay));
 
 /** `shownDay` を画面に出している間の、いまの時刻。もう次の日になっていれば 23:59 として扱う */
 export const minuteOn = (clock: Clock, shownDay: number) =>

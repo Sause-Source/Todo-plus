@@ -188,6 +188,20 @@ describe('R9: 同じアプリを2つのタブで開いたとき', () => {
     expect(names(left)).toEqual(['右', '左']);
   });
 
+  test('知らせが届く前でも、もう片方が保存した内容を見てから変える', () => {
+    const storage = new FakeStorage();
+    const left = open(storage);
+    const right = open(storage);
+    add(left, '左');
+    let seen: string[] = [];
+    right.change((doc) => {
+      seen = doc.items.map((item) => item.content.name);
+      return doc;
+    });
+    expect(seen).toEqual(['左']);
+    expect(names(right)).toEqual(['左']);
+  });
+
   test('片方で直し、もう片方で別のものを削除しても、両方の結果が残る', () => {
     const storage = new FakeStorage();
     const left = open(storage);
@@ -223,8 +237,13 @@ describe('R9: 同じアプリを2つのタブで開いたとき', () => {
     const storage = new FakeStorage();
     const left = open(storage);
     const right = open(storage);
+    // 互いの変更を見ないうちに変える
+    storage.blocked = true;
     right.change((doc) => setDayWindow(doc, 600, 1260, 6000));
     left.change((doc) => setDayWindow(doc, 540, 1200, 5000));
+    storage.blocked = false;
+    right.sync();
+    left.sync();
     expect(dayWindow(left.getState().doc)).toMatchObject({ start: 600, end: 1260 });
   });
 

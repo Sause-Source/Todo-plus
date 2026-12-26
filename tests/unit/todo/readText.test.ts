@@ -259,6 +259,34 @@ describe('R3: 名前に続けて書いた時刻を読み取る', () => {
     expect(read(text)).toEqual({ name: text, minutes: null });
   });
 
+  // 「19時まで」のつもりで書いたものを、19時からの予定にしない
+  test.each([
+    '買い物 〜19:00',
+    '買い物〜19:00',
+    '買い物 〜 19:00',
+    '買い物 ~19:00',
+    '買い物 ー19:00',
+    '買い物 〜19時',
+    '買い物 〜19時半',
+    '買い物 〜19時20分',
+    '買い物 〜午後7時',
+    '買い物 〜午後7:00',
+    '〜19:00 買い物',
+    '〜19:00',
+  ])('はじまりのない「%s」は、全部が名前のまま', (text) => {
+    expect(read(text)).toEqual({ name: text, minutes: null });
+    expect(read(toFullWidth(text)).minutes).toBeNull();
+    expect(read(toFullWidth(text)).start).toBeUndefined();
+  });
+
+  test('はじまりのないおわりがあっても、ほかの時刻と時間は読む', () => {
+    expect(read('買い物 〜19:00 40分')).toEqual({ name: '買い物 〜19:00', minutes: 40 });
+    expect(read('買い物 13:00 〜店〜19:00')).toMatchObject({ start: at(13) });
+    expect(read('買い物 18:00 〜 19:00')).toEqual({ name: '買い物', start: at(18), minutes: 60 });
+    expect(read('スーパー 19:00')).toMatchObject({ name: 'スーパー', start: at(19) });
+    expect(read('スーパー19:00')).toMatchObject({ name: 'スーパー', start: at(19) });
+  });
+
   test('名前に戻した時刻は、その一部も読まない', () => {
     const none = { minutes: null };
     expect(read('会議 13:00-14:00', ['13:00-14:00'])).toEqual({

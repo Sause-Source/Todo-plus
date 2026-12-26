@@ -49,6 +49,8 @@ const RANGES = [find(RANGE), find(SHORT_RANGE)];
 const STARTS = [find(`${timeOfDay('a')}(?:から|\\s*${TILDE})?`)];
 // 「13時20分」の20分は、時間として読まない
 const DURATIONS = [find(`(?<!\\d時)${DURATION}`)];
+/** はじまりのない「〜19:00」の、数字の前。「スーパー 19:00」の長音は含めない */
+const UNTIL = new RegExp(`(?:[~〜]\\s*|(?:^|[\\s、。,])${TILDE})$`);
 const WHOLE = new RegExp(`^${DURATION}$`);
 
 /** 全角、大文字の違いをなくす。1文字を1文字に直すので、位置は元の文と変わらない */
@@ -81,7 +83,7 @@ function toTimeOfDay(groups: Groups, name: 'a' | 'b', half = groups[`${name}Half
 }
 
 /** 前とつながっていないか */
-const isApart = (before: string) => before === '' || before === ' ' || before === READ;
+const isApart = (before: string) => /^$| $/.test(before) || before.endsWith(READ);
 
 type Reading = Pick<ReadWord, 'start' | 'minutes'>;
 
@@ -94,6 +96,8 @@ function readRange(groups: Groups): Reading | null {
 }
 
 function readStart(groups: Groups, before: string): Reading | null {
+  // 「〜19:00」は「19時まで」のつもりで書くので、はじまりにしない
+  if (UNTIL.test(before)) return null;
   // 「洗濯13時」は名前。「朝会13:30」は読む
   if (!isApart(before) && groups.aColon === undefined) return null;
   const start = toTimeOfDay(groups, 'a');
@@ -104,7 +108,7 @@ function readDuration(groups: Groups, before: string): Reading | null {
   const minutes = toMinutes(groups);
   // 「クロール50m」「100m」は長さ、「Python3h」は名前の一部とみなす
   if (groups.unit === 'm' && (!isApart(before) || minutes >= 100)) return null;
-  if (groups.hours !== undefined && /[a-z]/.test(before)) return null;
+  if (groups.hours !== undefined && /[a-z]$/.test(before)) return null;
   return { minutes };
 }
 
@@ -117,6 +121,7 @@ function findWords(text: string, keepAsName: string[]): ReadWord[] {
   /** 1つ見つけたら終わり。同じ種類が2つあれば、後ろのほうを読む */
   const search = (
     patterns: RegExp[],
+    /** `before` は、言葉より前の文 */
     read: (groups: Groups, before: string) => Reading | null,
   ): boolean => {
     for (const pattern of patterns) {
@@ -128,7 +133,7 @@ function findWords(text: string, keepAsName: string[]): ReadWord[] {
           cover(from, to, '_');
           continue;
         }
-        const reading = read(match.groups ?? {}, left[from - 1] ?? '');
+        const reading = read(match.groups ?? {}, left.slice(0, from));
         if (!reading) {
           // 「18時から30時」のように使えない範囲は、片方の時刻だけを読まず、全部を名前にする
           if (patterns === RANGES) cover(from, to, '_');

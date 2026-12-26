@@ -229,7 +229,7 @@ const expectNowVisible = async (page: Page, time: string) => {
     ? (await boxOf(page.locator('.top'))).bottom
     : (await boxOf(page.locator('.today'))).y;
   const bottom = isPhone(page)
-    ? (await boxOf(page.getByRole('navigation'))).y
+    ? (await boxOf(page.locator('.bar'))).y
     : (page.viewportSize()?.height ?? 0);
   expect(label.y, time).toBeGreaterThanOrEqual(top - 0.5);
   expect(label.bottom, time).toBeLessThanOrEqual(bottom + 0.5);

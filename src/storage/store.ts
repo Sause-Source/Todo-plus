@@ -14,7 +14,7 @@ export interface StoreState {
 export interface Store {
   getState: () => StoreState;
   subscribe: (listener: () => void) => () => void;
-  /** 内容を変えて保存する */
+  /** 内容を変えて保存する。別のタブが先に保存していれば、それを取り込んでから変える */
   change: (update: (doc: Doc) => Doc) => void;
   /** 別のタブの変更を取り込み、保存できていない分があれば保存する */
   sync: () => void;
@@ -83,7 +83,10 @@ export function createStore(openStorage: () => Storage): Store {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    change: (update) => set(saved({ ...state, doc: update(state.doc) }, true)),
+    change(update) {
+      const latest = saved(state, false);
+      set(saved({ ...latest, doc: update(latest.doc) }, true));
+    },
     sync: () => set(saved(state, false)),
   };
 }

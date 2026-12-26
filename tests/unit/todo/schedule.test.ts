@@ -1,5 +1,11 @@
 import { describe, expect, test } from 'vitest';
-import { arrangeColumns, firstFit, freeSpans } from '../../../src/todo/schedule';
+import {
+  arrangeColumns,
+  firstFit,
+  freeSpans,
+  longestFit,
+  takeOut,
+} from '../../../src/todo/schedule';
 
 const at = (hours: number, minutes = 0) => hours * 60 + minutes;
 const span = (start: number, end: number) => ({ start, end });
@@ -79,6 +85,25 @@ describe('R4: 続けて空いている、最も早い時間', () => {
     expect(firstFit(390, DAY, at(9, 10), EVENTS)).toBe(at(15, 30));
     expect(firstFit(391, DAY, at(9, 10), EVENTS)).toBeNull();
     expect(firstFit(30, DAY, at(21, 40), [])).toBeNull();
+  });
+});
+
+describe('R4: 空きに入る、最も長い時間', () => {
+  test('5分刻みの時刻から数える。空きがなければ0', () => {
+    expect(longestFit(freeSpans(DAY, at(9, 10), EVENTS))).toBe(390);
+    expect(longestFit([span(at(21, 41), at(22))])).toBe(15);
+    expect(longestFit([span(at(21, 58), at(22))])).toBe(0);
+    expect(longestFit([])).toBe(0);
+  });
+
+  test('置いた時間を、空きから除く', () => {
+    const free = [span(at(9), at(10)), span(at(11), at(12))];
+    expect(takeOut(free, span(at(11, 5), at(11, 20)))).toEqual([
+      span(at(9), at(10)),
+      span(at(11), at(11, 5)),
+      span(at(11, 20), at(12)),
+    ]);
+    expect(takeOut(free, span(at(9), at(10)))).toEqual([span(at(11), at(12))]);
   });
 });
 

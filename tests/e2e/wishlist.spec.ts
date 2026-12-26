@@ -1,5 +1,8 @@
 import { expect, test } from '@playwright/test';
-import { LONG_NAME, openWithItems, rows, textField, timeField } from '../helpers/e2e';
+import { LONG_NAME, NOW, openWithItems, rows, textField, timeField } from '../helpers/e2e';
+
+// 夜に試すと「入らない」が付くので、時刻をそろえる
+test.beforeEach(({ page }) => page.clock.setFixedTime(NOW));
 
 test('R1・R9: 書いて、直して、削除した結果が、開き直しても残る', async ({ page }) => {
   await page.goto('/');
@@ -164,6 +167,7 @@ test('R12: キーボードだけで、書く、時間を変える、直す、削
 
   await expect(textField(page)).toBeFocused();
   await keyboard.press('ArrowDown');
+  await keyboard.press('Tab');
   await keyboard.press('Enter');
   const dialog = page.getByRole('dialog', { name: '直す' });
   await expect(dialog).toBeVisible();
