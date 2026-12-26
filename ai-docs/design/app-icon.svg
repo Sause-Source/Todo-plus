@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- 角丸は付けない。端末が切り抜くため、全面を塗る。図は中央の安全域（直径80%の円）に収めた -->
+  <rect width="512" height="512" fill="#37352F"/>
+  <g transform="translate(256 256) scale(7) translate(-33.75 -28.75)" fill="none" stroke="#fff" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M14 34l9 9 15-19" stroke-width="6"/>
+    <path d="M47 14v14M40 21h14" stroke-width="5"/>
+  </g>
+</svg>
