@@ -1,20 +1,23 @@
 import { describe, expect, test } from 'vitest';
 import {
-  EMPTY_DOC,
   type ContentInput,
   type Doc,
+  type Item,
+  EMPTY_DOC,
   addItem,
   bringBack,
   choose,
   dayWindow,
   deleteItem,
   eventsOn,
+  findWritten,
   isTask,
   mergeDocs,
   parseDoc,
   restoreToday,
   sameDoc,
   setDayWindow,
+  setDone,
   skipToday,
   unchoose,
   withDate,
@@ -347,5 +350,26 @@ describe('R9: 前の版の内容と、壊れた内容', () => {
     ['使える時間に時刻がない', stored({}, { day: { start: 1 } })],
   ])('%sなら、読めない内容として扱う', (_, text) => {
     expect(parseDoc(text)).toBeNull();
+  });
+});
+
+describe('R1: もう書いてあるもの', () => {
+  const doc = ['夜の買い物', '買い物', '買い物メモ', '買い物リスト', '朝の買い物'].reduce(
+    (doc, name, i) => addItem(doc, { name, minutes: 30, estimated: false }, i + 1, name),
+    EMPTY_DOC,
+  );
+  const found = (items = doc.items, name = '買い物') =>
+    findWritten(items, name).map((item) => item.content.name);
+
+  test('同じ名前、その言葉で始まる名前、含む名前の順に、同じなら新しい順に2件出す', () => {
+    expect(found()).toEqual(['買い物', '買い物リスト']);
+    expect(found(doc.items, '買い物メ')).toEqual(['買い物メモ']);
+    expect(found(doc.items, 'の買い物')).toEqual(['朝の買い物', '夜の買い物']);
+  });
+
+  test('完了したものは出さない', () => {
+    const item = doc.items.find(({ id }) => id === '買い物') as Item;
+    const done = setDone(doc, item, { day: 1, start: 0 }, 10);
+    expect(found(done.items)).toEqual(['買い物リスト', '買い物メモ']);
   });
 });

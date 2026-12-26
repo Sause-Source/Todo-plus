@@ -12,6 +12,19 @@ const STEP = 5;
 /** 置く時刻は5分刻み */
 const roundUp = (time: number) => Math.ceil(time / STEP) * STEP;
 
+const roundDown = (time: number) => Math.floor(time / STEP) * STEP;
+
+/** 使える時間（`day`）に収まる、`time` に最も近い始まり。収まらない長さなら null */
+export function nearestStart(time: number, minutes: number, day: Span): number | null {
+  const first = roundUp(day.start);
+  const last = roundDown(day.end - minutes);
+  if (first > last) return null;
+  return Math.min(last, Math.max(first, Math.round(time / STEP) * STEP));
+}
+
+/** `now` に終わったことにするときの始まり */
+export const startBefore = (now: number, minutes: number) => Math.max(0, roundDown(now) - minutes);
+
 export const overlaps = (a: Span, b: Span) => a.start < b.end && b.start < a.end;
 
 /** `day` の中の、`now` から後で、`busy` のどれもない時間 */

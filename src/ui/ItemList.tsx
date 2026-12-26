@@ -34,6 +34,7 @@ function notesOf(wishes: Item[], { tasks, room }: Plan): (Note | null)[] {
   return wishes.map((item) => {
     const task = planned.get(item as (typeof tasks)[number]['item']);
     // 選ぶ前でも、いまの空きに入らないと分かるようにする
+    if (item.today?.done) return null;
     if (!task) return item.content.minutes > room ? { text: '入らない', tone: 'plain' } : null;
     if (task.start === null) return { text: '入らない', tone: 'unfit' };
     if (task.state === 'late') return { text: '過ぎました', tone: 'late' };
@@ -88,6 +89,7 @@ function Row({ item, className, lead, children, onEdit, onDelete }: RowProps) {
 interface WishRowProps extends Pick<RowActions, 'onChoose' | 'onEdit' | 'onDelete'> {
   item: Item;
   isChosen: boolean;
+  isDone: boolean;
   isNew: boolean;
   note: string | undefined;
   tone: Note['tone'] | undefined;
@@ -95,22 +97,26 @@ interface WishRowProps extends Pick<RowActions, 'onChoose' | 'onEdit' | 'onDelet
 
 /** 1分ごとの更新で、変わらない行を描き直さない */
 const WishRow = memo(function WishRow(props: WishRowProps) {
-  const { item, isChosen, isNew, note, tone, onChoose, onEdit, onDelete } = props;
+  const { item, isChosen, isDone, isNew, note, tone, onChoose, onEdit, onDelete } = props;
   const { id, content } = item;
   const icon = tone && NOTE_ICONS[tone];
   return (
     <Row
       item={item}
-      className={`wish ${isChosen ? 'chosen' : ''} ${isNew ? 'new' : ''}`}
+      className={`wish ${isDone ? 'done' : isChosen ? 'chosen' : ''} ${isNew ? 'new' : ''}`}
       onEdit={onEdit}
       onDelete={onDelete}
       lead={
-        <ChooseSwitch
-          id={chooseSwitchId(id)}
-          name={content.name}
-          checked={isChosen}
-          onSwitch={() => onChoose(item)}
-        />
+        isDone ? (
+          <span className="lead">完了</span>
+        ) : (
+          <ChooseSwitch
+            id={chooseSwitchId(id)}
+            name={content.name}
+            checked={isChosen}
+            onSwitch={() => onChoose(item)}
+          />
+        )
       }
     >
       <span className="name">{content.name}</span>
@@ -229,6 +235,7 @@ export function ItemList(props: ItemListProps) {
               key={item.id}
               item={item}
               isChosen={isTask(item)}
+              isDone={item.today?.done !== undefined}
               isNew={item.id === newId}
               note={notes[i]?.text}
               tone={notes[i]?.tone}

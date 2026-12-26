@@ -7,5 +7,7 @@ export default defineConfig({
     environment: 'jsdom',
     include: ['tests/{unit,integration}/**/*.test.{ts,tsx}'],
     setupFiles: ['tests/helpers/setup.ts'],
+    // 並行で動くので、PC が忙しいと、1秒で終わるテストも5秒を超えることがある
+    testTimeout: 20_000,
   },
 });

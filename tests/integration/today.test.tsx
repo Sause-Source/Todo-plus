@@ -120,16 +120,15 @@ describe('R4: 選ぶ', () => {
     expect(setItem).not.toHaveBeenCalled();
   });
 
-  test('選んだものがあっても、完了や確定など、まだ動かない部品を置かない', async () => {
+  test('選んだものがあっても、リセットや共有など、まだ動かない部品を置かない', async () => {
     const { user } = renderApp();
     await write(user, '洗濯 11時間', '読書 3h');
     await user.click(pick('洗濯'));
     await user.click(pick('読書'));
     await user.type(textField(), '洗濯');
     expect(
-      screen.queryByText(/完了|確定|今日をリセット|空きに移す|手で|ログイン|くり返す/),
+      screen.queryByText(/今日をリセット|新しい日|ログイン|共有|くり返す/),
     ).not.toBeInTheDocument();
-    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
   });
 });
 
@@ -224,15 +223,17 @@ describe('R6: 変えると、判定がすぐに変わる', () => {
     expect(button(/^大そうじ ?1時間 ?9:10から/)).toHaveFocus();
   });
 
-  test('始まったタスクに予定を重ねると、重なりが出る。まだ動かないボタンは出さない', async () => {
+  test('始まったタスクに予定を重ねると、重なりが出て、「空きに移す」で直せる', async () => {
     const { user } = renderApp();
     await write(user, '洗濯 40分');
     await user.click(pick('洗濯'));
     goTo(5, 10, 9, 20);
     await write(user, '来客 9:30-10:00');
     expect(verdict()).toHaveTextContent('時間が重なっています「洗濯」と「来客」');
-    expect(within(verdict()).queryByRole('button')).not.toBeInTheDocument();
     expect(blocks()[0]).toContain('重なり');
+    await user.click(within(verdict()).getByRole('button', { name: '空きに移す' }));
+    expect(verdict()).toHaveTextContent('今日中に収まります');
+    expect(rowTexts()[0]).toBe('洗濯40分10:00から');
   });
 });
 
@@ -313,13 +314,17 @@ describe('R1: 書いている途中に、もう書いてあるものを選ぶ', 
     return app;
   };
 
-  test('名前が2文字以上なら、それを含むやりたいことを2件まで出す。予定は出さない', async () => {
+  test('名前が2文字以上なら、同じ名前、始まり、含むの順に2件まで出す。予定は出さない', async () => {
     const { user } = await open();
     await user.type(textField(), '買');
     expect(written()).not.toBeInTheDocument();
     await user.type(textField(), 'い');
-    expect(names()).toEqual(['買い物仮 30分', '夜の買い物45分']);
-    await user.type(textField(), '物メモ 40分');
+    expect(names()).toEqual(['買い物仮 30分', '買い物メモの整理仮 30分']);
+    await user.type(textField(), '物 朝');
+    expect(names()).toEqual([]);
+    await user.type(textField(), '{Backspace}{Backspace}');
+    expect(names()).toEqual(['買い物仮 30分', '買い物メモの整理仮 30分']);
+    await user.type(textField(), 'メモ 40分');
     expect(names()).toEqual(['買い物メモの整理仮 30分']);
   });
 

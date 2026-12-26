@@ -5,8 +5,10 @@ import {
   type Doc,
   EMPTY_DOC,
   type Item,
+  setLock,
+  setStart,
 } from '../../src/todo/items';
-import { arrange, makePlan } from '../../src/todo/plan';
+import { arrange, complete, makePlan, moveToFree } from '../../src/todo/plan';
 
 /** 2026年6月10日の水曜の番号 */
 export const WEDNESDAY = 20614;
@@ -45,6 +47,21 @@ export const operate = (
 
 export const chooseNamed = (doc: Doc, name: string, now: number, day = WEDNESDAY) =>
   operate(doc, now, (d) => choose(d, itemNamed(d, name), day, nextStamp()), day);
+
+/** 手で動かす */
+export const moveNamed = (doc: Doc, name: string, start: number, now: number) =>
+  operate(doc, now, (d) => setStart(d, itemNamed(d, name), WEDNESDAY, start, nextStamp()));
+
+export const completeNamed = (doc: Doc, name: string, now: number) =>
+  operate(doc, now, (d) => complete(d, itemNamed(d, name), WEDNESDAY, now, nextStamp()));
+
+/** 予定を確定する、または解除する */
+export const lock = (doc: Doc, now: number, isLocked = true) =>
+  operate(doc, now, (d) => setLock(d, isLocked ? WEDNESDAY : undefined, nextStamp()));
+
+/** 「空きに移す」 */
+export const moveAllToFree = (doc: Doc, now: number) =>
+  operate(doc, now, (d) => moveToFree(d, WEDNESDAY, now, nextStamp()));
 
 /** 「配置の決まり」の例の予定 */
 export const EXAMPLE_EVENTS = [

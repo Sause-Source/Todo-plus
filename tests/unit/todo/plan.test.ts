@@ -84,7 +84,7 @@ describe('R4: 「配置の決まり」の例', () => {
       detail: '未完了のまま残っています',
     });
 
-    const again = operate(doc, now, (d) => placeAgain(d, nextStamp()));
+    const again = operate(doc, now, (d) => placeAgain(d, WEDNESDAY, now, nextStamp()));
     expect(startsOf(again, now)).toEqual({
       A: at(11),
       B: at(11, 15),
@@ -160,7 +160,12 @@ describe('日付が変わったとき', () => {
 describe('元に戻す', () => {
   const undone = (before: Doc, after: Doc, name: string, now: number) =>
     operate(after, now, (d) =>
-      restoreSlots(restoreToday(d, itemNamed(before, name), nextStamp()), before, nextStamp()),
+      restoreSlots(
+        restoreToday(d, itemNamed(before, name), nextStamp()),
+        before,
+        after,
+        nextStamp(),
+      ),
     );
 
   test('外したのを戻すと、ほかのものの時刻も、選んだ順も元に戻る', () => {
@@ -183,11 +188,12 @@ describe('元に戻す', () => {
   test('並べ直したのを戻すと、過ぎた時刻に戻る', () => {
     const before = example();
     const now = at(10, 20);
-    const again = operate(before, now, (d) => placeAgain(d, nextStamp()));
+    const again = operate(before, now, (d) => placeAgain(d, WEDNESDAY, now, nextStamp()));
     const after = operate(again, now, (d) =>
       restoreSlots(
         plan(before, now).tasks.reduce((all, { item }) => restoreToday(all, item, nextStamp()), d),
         before,
+        again,
         nextStamp(),
       ),
     );
@@ -264,8 +270,12 @@ describe('R6: 判定', () => {
 
   test('過ぎたものと入らないものが両方あれば、入りきらないと出し、並べ直せる。勧めは出さない', () => {
     const doc = chooseAll(EMPTY_DOC, { A: 15, 長い: 900 }, NOW);
-    expect(verdict(doc, at(9, 30))).toMatchObject({ kind: 'unfit', lateCount: 1, advice: [] });
-    expect(verdict(doc).lateCount).toBe(0);
+    expect(verdict(doc, at(9, 30))).toMatchObject({
+      kind: 'unfit',
+      action: 'relay',
+      advice: [],
+    });
+    expect(verdict(doc).action).toBeNull();
   });
 
   test('始まったタスクに予定を重ねると、重なりを知らせる', () => {
@@ -311,8 +321,8 @@ describe('R6: 判定', () => {
 
   test.each([
     ['おわり', at(8), at(9, 30)],
-    ['はじまり', at(9, 30), at(22)],
-  ])('使える時間の%sの外に出たものは、入りきらないものとして扱う', (_, start, end) => {
+    ['はじまり', at(9, 30), at(10, 25)],
+  ])('使える時間の%sの外に出て、移せる空きもないものは、入りきらない', (_, start, end) => {
     const doc = chooseAll(EMPTY_DOC, { A: 60 }, NOW);
     const now = at(9, 20);
     const changed = operate(doc, now, (d) => setDayWindow(d, start, end, nextStamp()));
@@ -350,7 +360,7 @@ describe('R9: 別々に選んだ内容を合わせる', () => {
 
   test('並べ直したことは、変更として数える', () => {
     const before = chooseAll(EMPTY_DOC, { A: 30 }, NOW);
-    const again = placeAgain(before, nextStamp());
+    const again = placeAgain(before, WEDNESDAY, NOW, nextStamp());
     expect(itemNamed(again, 'A').today?.at).toBeGreaterThan(
       itemNamed(before, 'A').today?.at ?? Infinity,
     );
@@ -398,7 +408,7 @@ describe('でたらめに作った組み合わせ', () => {
         default:
           return random.int(0, 2)
             ? write(current, name, minutes)
-            : placeAgain(current, nextStamp());
+            : placeAgain(current, day, now, nextStamp());
       }
     };
     return operate(doc, now, change, day);
@@ -461,7 +471,7 @@ describe('でたらめに作った組み合わせ', () => {
         }
       }
     }
-    expect([...seen].sort()).toEqual(['empty', 'fits', 'late', 'overlap', 'unfit']);
+    expect([...seen].sort()).toEqual(['empty', 'fits', 'late', 'outside', 'overlap', 'unfit']);
   });
 
   test('2つの端末で別々に操作しても、数回合わせれば同じ内容に落ち着く', () => {

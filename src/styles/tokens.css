@@ -23,8 +23,9 @@
   --warn: #855000;
   --warn-bg: #fbf1dc;
   --warn-line: #ddbe7a;
-  /* 1日の帯の予定 */
+  /* 1日の帯の予定と、完了 */
   --busy: #a5a39d;
+  --busy-done: #c9c8c4;
   --veil: rgba(15, 15, 15, 0.32);
   --shadow: 0 8px 28px rgba(15, 15, 15, 0.16), 0 1px 3px rgba(15, 15, 15, 0.12);
 

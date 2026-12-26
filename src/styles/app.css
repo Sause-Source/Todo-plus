@@ -422,6 +422,41 @@ p.hint {
   background: var(--ng-bg);
 }
 
+/* 完了の四角。見た目は20px、押せる範囲は44px */
+.check {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--tap);
+  height: var(--tap);
+}
+
+.check span {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1.5px solid var(--ink-2);
+  border-radius: var(--radius-s);
+  background: var(--bg);
+  color: transparent;
+}
+
+.check .icon {
+  stroke-width: 2.5;
+}
+
+.check[aria-checked='true'] span {
+  background: var(--ink-2);
+  color: var(--bg);
+}
+
+@media (hover: hover) {
+  .check[aria-checked='false']:hover span {
+    color: var(--control);
+  }
+}
+
 /* ---------- 上の帯 ---------- */
 .top {
   z-index: var(--layer-top);
@@ -632,6 +667,12 @@ h1 {
   width: 60px;
 }
 
+.row.done .name,
+.block.done .name {
+  color: var(--ink-2);
+  text-decoration: line-through;
+}
+
 .row.new,
 .block.new {
   animation: written 1.2s;
@@ -729,6 +770,7 @@ h1 {
   place-items: center;
   height: var(--tap);
   color: var(--ink-2);
+  font-size: var(--size-caption);
 }
 
 .back {
@@ -823,7 +865,7 @@ h1 {
   word-break: auto-phrase;
 }
 
-.verdict-fits :is(.verdict-line, strong) {
+:is(.verdict-fits, .verdict-done) :is(.verdict-line, strong) {
   color: var(--ok);
 }
 
@@ -836,11 +878,12 @@ h1 {
 }
 
 .verdict-late,
-.verdict-overlap {
+.verdict-overlap,
+.verdict-outside {
   background: var(--warn-bg);
 }
 
-:is(.verdict-late, .verdict-overlap) :is(.verdict-line, strong) {
+:is(.verdict-late, .verdict-overlap, .verdict-outside) :is(.verdict-line, strong) {
   color: var(--warn);
 }
 
@@ -854,7 +897,7 @@ h1 {
 .verdict .unfit li {
   display: flex;
   align-items: center;
-  padding: 0 var(--space-m) 0 40px;
+  padding-right: var(--space-m);
 }
 
 .unfit-name {
@@ -904,9 +947,14 @@ h1 {
   bottom: 0;
 }
 
+.strip-done,
 .strip-task,
 .strip-event {
   border-right: 1px solid var(--bg);
+}
+
+.strip-done {
+  background: var(--busy-done);
 }
 
 .strip-task {
@@ -920,6 +968,46 @@ h1 {
 .strip-now {
   width: 2px;
   background: var(--ng);
+}
+
+/* ---------- 確定の行 ---------- */
+.lock-bar {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-height: 48px;
+  padding: 0 var(--space-m);
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ink-2);
+  font-size: var(--size-sub);
+}
+
+.lock-bar h2 {
+  color: var(--ink);
+  font-size: var(--size-body);
+  font-weight: 700;
+}
+
+.lock-bar p {
+  display: flex;
+  flex: 1;
+  gap: 10px;
+  align-items: center;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.lock-bar strong {
+  display: inline-flex;
+  gap: var(--space-xs);
+  align-items: center;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.lock-bar .button {
+  gap: var(--space-xs);
 }
 
 /* ---------- 時間割 ---------- */
@@ -1033,6 +1121,8 @@ h1 {
   width: var(--width);
   border-radius: var(--radius-m);
   background: var(--face);
+  /* マウスで引くときに、文字を選ばない */
+  user-select: none;
 }
 
 .block.task {
@@ -1053,11 +1143,24 @@ h1 {
   border-color: var(--ng);
 }
 
+.block.done {
+  --face: var(--bg);
+
+  border-color: var(--line);
+}
+
 /* 開いてすぐ、名前の行数を測るまでの高さからは動かさない */
 .timeline.settled .block {
   transition:
     top 0.2s var(--ease),
     height 0.2s var(--ease);
+}
+
+/* 引いている間は、ほかの項目と「空き」の文字の上に出し、指に遅れずに動かす */
+.timeline.settled .block.dragged {
+  z-index: 3;
+  transition: none;
+  box-shadow: var(--shadow);
 }
 
 .block > * {
@@ -1076,6 +1179,41 @@ h1 {
   white-space: nowrap;
 }
 
+/* 左の時刻。上下に引くか、押して変える */
+.handle {
+  position: absolute;
+  top: -1px;
+  right: calc(100% + 4px);
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  width: 49px;
+  height: var(--tap);
+  border-radius: var(--radius-m);
+  background: var(--bg);
+  cursor: ns-resize;
+  font-size: var(--size-sub);
+  font-weight: 600;
+  line-height: 15px;
+  /* 指で引いたとき、画面をスクロールさせない */
+  touch-action: none;
+  -webkit-touch-callout: none;
+}
+
+.handle.locked {
+  cursor: pointer;
+}
+
+.handle .icon {
+  color: var(--ink-2);
+}
+
+@media (hover: hover) {
+  .handle:hover {
+    background: var(--bg-3);
+  }
+}
+
 .block-name {
   display: flex;
   flex: 1;
@@ -1088,6 +1226,11 @@ h1 {
   border-radius: var(--radius-m);
 }
 
+/* 完了の四角が、左の余白の代わりになる */
+.block.task:not(.narrow) .block-name {
+  padding-left: 0;
+}
+
 .block-name .name,
 .block-meta > span {
   width: fit-content;
@@ -1096,11 +1239,11 @@ h1 {
 
 .block-meta {
   display: flex;
-  gap: var(--space-s);
+  flex-wrap: wrap;
+  gap: 0 var(--space-s);
 }
 
 .narrow .block-meta {
-  flex-wrap: wrap;
   gap: 0 6px;
 }
 
@@ -1124,6 +1267,10 @@ h1 {
 
 .late .block-state {
   color: var(--warn);
+}
+
+.manual .block-state {
+  color: var(--ink-2);
 }
 
 .skip {
@@ -1153,7 +1300,15 @@ h1 {
 
 .narrow .block-name {
   flex-basis: 100%;
+  order: -1;
   padding: 4px 6px;
+}
+
+/* 細いときは、名前の下に、時刻、四角、「外す」を並べる。入らなければ、次の行へ */
+.narrow .handle {
+  position: relative;
+  inset: auto;
+  background: none;
 }
 
 /* 4つ以上並んで1行に入らないときは、「11:25–」の後で折り返す */
@@ -1168,15 +1323,26 @@ h1 {
   z-index: var(--layer-veil);
 }
 
-.edit {
+.dialog {
   position: fixed;
   z-index: var(--layer-dialog);
   max-height: calc(var(--visible-height, 100dvh) - 16px);
   padding: var(--space-s) var(--space-m);
 }
 
-.edit:focus {
+.dialog:focus {
   outline: none;
+}
+
+.start-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs) var(--space-s);
+  align-items: center;
+}
+
+.start-line .sub {
+  margin-left: auto;
 }
 
 .edit-line .input {
@@ -1314,7 +1480,7 @@ nav [aria-current] {
     background: var(--veil);
   }
 
-  .edit {
+  .dialog {
     top: calc(var(--visible-top, 0px) + 8px);
     right: var(--space-s);
     left: var(--space-s);
@@ -1348,11 +1514,11 @@ nav [aria-current] {
     grid-area: 3 / 1;
   }
 
-  /* 判定は動かさず、時間割だけをスクロールする */
+  /* 判定と確定の行は動かさず、時間割だけをスクロールする */
   .right {
     display: grid;
     grid-area: 2 / 2 / 4 / 3;
-    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr);
     min-height: 0;
     border-left: 1px solid var(--line);
   }
@@ -1369,6 +1535,9 @@ nav [aria-current] {
   .verdict .unfit li,
   .advice {
     padding-right: 20px;
+  }
+
+  .advice {
     padding-left: 44px;
   }
 
@@ -1474,10 +1643,17 @@ nav [aria-current] {
     overflow-y: auto;
   }
 
-  .edit {
+  .dialog {
     top: var(--top, 8px);
     left: var(--left, 8px);
+  }
+
+  .edit {
     width: 536px;
+  }
+
+  .lock-bar {
+    padding: 0 var(--space-xl) 0 var(--space-l);
   }
 
   .toast {

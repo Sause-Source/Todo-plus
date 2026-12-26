@@ -250,6 +250,111 @@ for (const width of [360, 768, 899, 900, 1024, 1440]) {
   });
 }
 
+for (const width of [360, 768, 899, 900, 1024, 1440]) {
+  test(`${width}px: 完了、手で決めた、横並び、確定のどの状態でも、はみ出し、欠け、小さい部品、薄い文字がない`, async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize({ width, height: 740 });
+    /** 項目の中の部品が、面からはみ出したり、重なったりしていないか */
+    const crowded = () =>
+      page.evaluate(() => {
+        const problems: string[] = [];
+        for (const block of document.querySelectorAll<HTMLElement>('.block')) {
+          const face = block.getBoundingClientRect();
+          const name = block.querySelector('.name')?.textContent?.slice(0, 6);
+          const parts = [
+            ...block.querySelectorAll('.name, .block-meta > span, .check, .skip'),
+            ...(block.matches('.narrow') ? block.querySelectorAll('.handle') : []),
+          ].map((part) => ({ part, box: part.getBoundingClientRect() }));
+          for (const [i, { part, box }] of parts.entries()) {
+            if (box.bottom > face.bottom + 0.5 || box.right > face.right + 0.5)
+              problems.push(`面から出た ${name} ${part.className}`);
+            for (const other of parts.slice(i + 1)) {
+              const apart =
+                box.right <= other.box.left + 0.5 ||
+                other.box.right <= box.left + 0.5 ||
+                box.bottom <= other.box.top + 0.5 ||
+                other.box.bottom <= box.top + 0.5;
+              if (!apart)
+                problems.push(`重なった ${name} ${part.className} ${other.part.className}`);
+            }
+          }
+        }
+        return problems;
+      });
+    const check = async (state: string) => {
+      await showView(page, 'やりたいこと');
+      expect(await inspect(page), `${state}、一覧`).toEqual([]);
+      await showView(page, '今日やること');
+      expect(await inspect(page), `${state}、時間割`).toEqual([]);
+      expect(await crowded(), `${state}、項目の中`).toEqual([]);
+    };
+    const move = async (name: string, time: string) => {
+      await page.getByRole('button', { name: new RegExp(`^${name}、.*時刻を変える$`) }).click();
+      await page.getByRole('dialog').locator('input').fill(time);
+    };
+
+    await openWithEvents(
+      page,
+      [
+        { name: '昼食', start: at(12), minutes: 60, repeat: EVERY_DAY },
+        { name: '打ち合わせ', start: at(10), minutes: 60 },
+      ],
+      { plain: 6 },
+    );
+    await textField(page).fill(`${LONG_NAME.slice(0, 36)}短い 5分`);
+    await page.keyboard.press('Enter');
+    for (const name of [`${LONG_NAME.slice(0, 36)}短い`, '項目1', '項目2', '項目4', '項目5'])
+      await page
+        .getByRole('list', { name: 'やりたいこと' })
+        .getByRole('switch', { name: `今日やる: ${name}`, exact: true })
+        .click();
+    await showView(page, '今日やること');
+    await check('選んだ');
+    await page.getByRole('checkbox', { name: '項目1を完了にする' }).click();
+    await check('完了');
+
+    await move('項目2', '16:00');
+    expect(await inspect(page), '時刻の欄').toEqual([]);
+    await page.keyboard.press('Enter');
+    await check('手で決めた');
+    await move('項目2', '21:50');
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('alert')).toContainText('21:20までの時刻にしてください');
+    expect(await inspect(page), '時刻の欄の間違い').toEqual([]);
+    await page.keyboard.press('Escape');
+
+    await move('項目2', '12:30');
+    await page.keyboard.press('Enter');
+    await check('2つ重なり');
+    await move('項目4', '12:25');
+    await page.keyboard.press('Enter');
+    await check('3つ重なり');
+    await move('項目5', '12:20');
+    await page.keyboard.press('Enter');
+    await check('4つ重なり');
+    await page.getByRole('button', { name: '予定を確定' }).click();
+    await check('確定');
+    await page.getByRole('checkbox', { name: '項目4を完了にする' }).click();
+    await check('完了と重なり');
+    await page.clock.setFixedTime(new Date(2026, 5, 10, 14));
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(page.locator('.verdict')).toContainText('時間を過ぎています');
+    await check('確定して、過ぎた');
+    await page.getByRole('button', { name: '空きに移す' }).click();
+    await expect(page.locator('.verdict')).toContainText('今日中に収まります');
+    await page.getByLabel('1日のおわり').fill('14:30');
+    await check('確定して、使える時間の外');
+    await page.getByLabel('1日のおわり').fill('22:00');
+    while (await page.locator('.block .check[aria-checked="false"]').count())
+      await page.locator('.block .check[aria-checked="false"]').first().click();
+    await expect(page.locator('.verdict')).toContainText('全部終わりました');
+    await check('全部終わった');
+  });
+}
+
 test('一覧が、PC で12行以上、スマホで7行以上見える。一覧より上は200px以下', async ({ page }) => {
   await openWithItems(page, 50);
   const height = page.viewportSize()?.height ?? 0;

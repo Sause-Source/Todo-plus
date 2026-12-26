@@ -203,6 +203,7 @@ test('R9: 片方のタブで使える時間を変え、もう片方で書いて�
   page,
   context,
 }) => {
+  await context.clock.setFixedTime(NOW);
   await page.goto('/');
   const other = await context.newPage();
   await other.goto('/');

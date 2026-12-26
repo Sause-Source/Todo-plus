@@ -16,43 +16,75 @@ import {
   addItem,
   bringBack,
   choose,
+  clearStart,
   type ContentInput,
   deleteItem,
   type Doc,
   eventsOn,
   isEvent,
+  isLockedOn,
   isTask,
   type Item,
   newId,
+  restoreLock,
   restoreToday,
   sameInput,
   setDayWindow,
+  setDone,
+  setLock,
+  setStart,
   skipToday,
+  type Task,
+  tasksOf,
   unchoose,
   withDate,
   writeContent,
 } from './todo/items';
-import { arrange, createPlanner, makePlan, placeAgain, restoreSlots, settle } from './todo/plan';
-import { fitIn, type Span } from './todo/schedule';
+import {
+  arrange,
+  complete,
+  createPlanner,
+  makePlan,
+  moveToFree,
+  type Plan,
+  placeAgain,
+  type PlannedTask,
+  restoreSlots,
+  settle,
+} from './todo/plan';
+import { fitIn, nearestStart, type Span } from './todo/schedule';
 import { formatClock } from './todo/time';
 import { AddForm } from './ui/AddForm';
 import { EditDialog, type EditResult } from './ui/EditDialog';
 import { createClock, minuteOn, useShownDay } from './ui/clock';
 import { chooseSwitchId, deleteButtonId, ItemList, listOrder, nameButtonId } from './ui/ItemList';
+import { LOCK_BUTTON_ID, LockBar } from './ui/LockBar';
 import { PROBLEM_TEXT, ProblemNotice } from './ui/ProblemNotice';
-import { blockButtonId, skipButtonId, Timetable } from './ui/Timetable';
+import { StartDialog } from './ui/StartDialog';
+import { blockButtonId, doneButtonId, skipButtonId, timeButtonId } from './ui/TimeBlock';
+import { Timetable } from './ui/Timetable';
 import { Toast, UNDO_BUTTON_ID } from './ui/Toast';
 import { useIsPhone } from './ui/useIsPhone';
 import { getVisibleArea, watchVisibleArea } from './ui/visibleArea';
-import { RELAY_BUTTON_ID, Verdict } from './ui/Verdict';
+import { FIX_BUTTON_ID, unfitDoneId, Verdict } from './ui/Verdict';
 import { onWake } from './ui/wake';
+
+/** 操作の前と後の内容 */
+interface Change {
+  before: Doc;
+  after: Doc;
+}
 
 interface Message {
   id: number;
   text: string;
   undo?: (doc: Doc) => Doc;
-  /** 操作の前の内容。自動で置いた時刻を戻すために使う */
-  before?: Doc;
+  /** 知らせた操作。「元に戻す」で、自動で置いた時刻を戻すために使う */
+  change?: Change;
+  /** 「元に戻す」のほかに出すボタン */
+  action?: { label: string; run: () => void };
+  /** 矢印キーで動かした項目。続けて動かしたら、最初の前まで戻せるようにする */
+  nudged?: Item;
   /** 元に戻すと戻る、書きかけの文 */
   draft?: Draft;
   /** 元に戻した後に、フォーカスを置く部品の id。先にあるものから試す */
@@ -67,29 +99,58 @@ interface Editing {
   before: Doc;
 }
 
+/** 開いている「はじめる時刻」の欄 */
+interface Timing {
+  item: Task;
+  start: number;
+  isManual: boolean;
+  openerId: string;
+  /** 開いてから、いままでの変更 */
+  change: Change;
+}
+
+/** 引いている間、画面に出しておく内容 */
+interface Held {
+  doc: Doc;
+  plan: Plan;
+  now: number;
+}
+
 /** スマホの画面 */
 type View = 'list' | 'today';
 
+/** 書いた項目を目立たせる時間。CSS の動きの長さと同じ */
+const NEW_MS = 1200;
 const NOON = 12 * 60;
 /** これより大きく隠れていたら、キーボードが出ているとみなす */
 const KEYBOARD_HEIGHT = 100;
 const isKeyboardShown = () => getVisibleArea().covered > KEYBOARD_HEIGHT;
 
+/** 操作で今日の分が変わった項目。操作の前の値 */
+const movedItems = ({ before, after }: Change) => {
+  const changedAt = new Map(after.items.map((item) => [item.id, item.today?.at]));
+  return before.items.filter((item) => changedAt.get(item.id) !== item.today?.at);
+};
+
 const focusById = (id: string) => document.getElementById(id)?.focus({ preventScroll: true });
 
 export function App({ store }: { store: Store }) {
-  const { doc, problem } = useSyncExternalStore(store.subscribe, store.getState);
+  const { doc: latest, problem } = useSyncExternalStore(store.subscribe, store.getState);
+  const [held, setHeld] = useState<Held | null>(null);
+  // 引いている間は、別のタブの変更や時計で、引いている項目の周りを動かさない
+  const doc = held?.doc ?? latest;
   const isPhone = useIsPhone();
   const [draft, setDraft] = useState(EMPTY_DRAFT);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Editing | null>(null);
+  const [timing, setTiming] = useState<Timing | null>(null);
   const [newItemId, setNewItemId] = useState<string | null>(null);
   const [toast, setToast] = useState<Message | null>(null);
   // 読み上げる文。id を変えて部品を作り直すと、同じ文が続いても読まれる
   const [spoken, setSpoken] = useState({ id: 0, text: '' });
   const [lastProblem, setLastProblem] = useState<typeof problem>(null);
   const isWriting = open && isDirty(draft);
-  const busy = isWriting || editing !== null;
+  const busy = isWriting || editing !== null || timing !== null || held !== null;
   const [clock] = useState(createClock);
   const day = useShownDay(clock, busy);
   const [view, setView] = useState<View>('list');
@@ -104,13 +165,23 @@ export function App({ store }: { store: Store }) {
   const afterRender = useRef<(() => void) | null>(null);
   const messageId = useRef(0);
   const [reveal, setReveal] = useState<{ itemId: string } | null>(null);
-  const planAt = useMemo(() => createPlanner(doc, day), [doc, day]);
+  const planAt = useMemo(
+    () => (held ? () => held.plan : createPlanner(doc, day)),
+    [held, doc, day],
+  );
 
   // 日付が変わったときと、別のタブの変更が届いたときに、置き直す
   useLayoutEffect(() => {
     const update = (current: Doc) => settle(current, day, minuteOn(clock, day), Date.now());
-    if (update(doc) !== doc) store.change(update);
-  }, [store, clock, doc, day]);
+    if (update(latest) !== latest) store.change(update);
+  }, [store, clock, latest, day]);
+
+  // 光るのは1回だけ。印を残すと、画面を切り替えて作り直したときに、また光る
+  useEffect(() => {
+    if (newItemId === null) return;
+    const timer = window.setTimeout(() => setNewItemId(null), NEW_MS);
+    return () => window.clearTimeout(timer);
+  }, [newItemId]);
 
   const speak = (text: string) => setSpoken((last) => ({ id: last.id + 1, text }));
 
@@ -209,19 +280,20 @@ export function App({ store }: { store: Store }) {
     clock.refresh();
     return clock.getDay();
   };
-  /** 内容を変え、選んだものを置き直す。変える前の内容を返す */
-  const operate = (update: (doc: Doc) => Doc, on = dayOfOperation()) => {
-    let before = doc;
+  /** 内容を変え、選んだものを置き直す */
+  const operate = (update: (doc: Doc) => Doc, on = dayOfOperation()): Change => {
+    let before = latest;
     store.change((current) => {
       before = current;
       return arrange(update(current), on, minuteOn(clock, on), Date.now());
     });
-    return before;
+    setNewItemId(null);
+    return { before, after: store.getState().doc };
   };
-  const latestPlan = () => {
-    const on = clock.getDay();
-    return makePlan(store.getState().doc, on, minuteOn(clock, on));
-  };
+  const latestPlan = (on = clock.getDay()) =>
+    makePlan(store.getState().doc, on, minuteOn(clock, on));
+  const plannedNow = (item: Item, on = clock.getDay()) =>
+    latestPlan(on).tasks.find((task) => task.item.id === item.id);
   /** 操作の結果に、判定を続けて読み上げる */
   const speakResult = (text: string) => {
     const { headline, detail } = latestPlan().verdict;
@@ -238,7 +310,7 @@ export function App({ store }: { store: Store }) {
     // 書いている途中に日付が変わっていたら、新しい日の予定にする
     const on = dayAfterOperation();
     const content = withDate(input, on);
-    const before = operate((current) => addItem(current, content, Date.now(), id), on);
+    const change = operate((current) => addItem(current, content, Date.now(), id), on);
     setDraft(EMPTY_DRAFT);
     setOpen(false);
     setNewItemId(id);
@@ -249,7 +321,7 @@ export function App({ store }: { store: Store }) {
       const isToday = eventsOn(store.getState().doc.items, on).some((event) => event.id === id);
       const when = isToday || !content.repeat ? '今日' : repeatLabel(content.repeat);
       showResult({
-        before,
+        change,
         text: `「${content.name}」を${when}の${formatClock(content.start)}に入れました`,
         undo: (current) => deleteItem(current, id, Date.now()),
       });
@@ -266,9 +338,9 @@ export function App({ store }: { store: Store }) {
     const shown = [...wishes, ...events];
     const index = shown.findIndex((other) => other.id === item.id);
     const next = shown[index + 1] ?? shown[index - 1];
-    const before = operate((current) => deleteItem(current, item.id, Date.now()));
+    const change = operate((current) => deleteItem(current, item.id, Date.now()));
     showResult({
-      before,
+      change,
       text: `「${item.content.name}」を削除しました`,
       undo: (current) => writeContent(current, item, item.content, Date.now()),
       focusIds: [nameButtonId(item.id)],
@@ -276,15 +348,28 @@ export function App({ store }: { store: Store }) {
     afterRender.current = () => (next ? focusById(deleteButtonId(next.id)) : focusText());
   };
 
-  /** 一覧のスイッチ。もう一度押せば戻るので、知らせは出さない */
+  /**
+   * 一覧のスイッチ。もう一度押せば戻るので、知らせは出さない。
+   * 手で決めた時刻は、もう一度選んでも戻らないので、「元に戻す」を出す
+   */
   const switchChoice = (item: Item) => {
     const isChosen = isTask(item);
     const on = dayOfOperation();
-    operate(
+    const isManual = plannedNow(item, on)?.isManual;
+    const change = operate(
       (current) =>
         isChosen ? unchoose(current, [item], Date.now()) : choose(current, item, on, Date.now()),
       on,
     );
+    if (isManual) {
+      showResult({
+        change,
+        text: `「${item.content.name}」を今日から外しました`,
+        undo: (current) => restoreToday(current, item, Date.now()),
+        focusIds: [chooseSwitchId(item.id)],
+      });
+      return;
+    }
     setToast(null);
     if (!isChosen) setReveal({ itemId: item.id });
     speakResult(`「${item.content.name}」を${isChosen ? '外しました' : '選びました'}`);
@@ -297,12 +382,12 @@ export function App({ store }: { store: Store }) {
       return;
     }
     const on = dayAfterOperation();
-    const before = operate((current) => choose(current, item, on, Date.now()), on);
+    const change = operate((current) => choose(current, item, on, Date.now()), on);
     setDraft(EMPTY_DRAFT);
     setOpen(false);
     setReveal({ itemId: item.id });
     showResult({
-      before,
+      change,
       draft,
       text: `一覧の「${item.content.name}」を選びました`,
       undo: (current) => restoreToday(current, item, Date.now()),
@@ -314,7 +399,7 @@ export function App({ store }: { store: Store }) {
   /** 時間割か判定の「外す」。`buttonId` は、押したボタン */
   const drop = (dropped: Item[], buttonId: string) => {
     const on = dayOfOperation();
-    const before = operate(
+    const change = operate(
       (current) =>
         dropped.reduce(
           (doc, item) =>
@@ -328,7 +413,7 @@ export function App({ store }: { store: Store }) {
     const [only] = dropped;
     const what = dropped.length === 1 && only ? `「${only.content.name}」` : `${dropped.length}件`;
     showResult({
-      before,
+      change,
       text: `${what}を今日から外しました`,
       undo: (current) =>
         dropped.reduce((doc, item) => restoreToday(doc, item, Date.now()), current),
@@ -337,19 +422,210 @@ export function App({ store }: { store: Store }) {
     afterRender.current = () => focusById(UNDO_BUTTON_ID);
   };
 
-  const relay = () => {
-    const before = operate((current) => placeAgain(current, Date.now()));
-    const unplaced = latestPlan().tasks.filter(({ start }) => start === null).length;
+  /** ボタン1つで動かした（`change`）ものを、知らせる。元に戻すと、動かす前の値に戻る */
+  const showMoved = (change: Change, text: string) => {
+    const moved = movedItems(change);
     showResult({
-      before,
-      text: `終わっていないものを、いまから並べ直しました${unplaced ? `。${unplaced}件は入りません` : ''}`,
-      undo: (current) =>
-        before.items
-          .filter(isTask)
-          .reduce((doc, item) => restoreToday(doc, item, Date.now()), current),
-      focusIds: [RELAY_BUTTON_ID],
+      change,
+      text,
+      undo: (current) => moved.reduce((doc, item) => restoreToday(doc, item, Date.now()), current),
+      focusIds: [FIX_BUTTON_ID],
     });
     afterRender.current = () => focusById(UNDO_BUTTON_ID);
+  };
+
+  const relay = () => {
+    const on = dayOfOperation();
+    const change = operate(
+      (current) => placeAgain(current, on, minuteOn(clock, on), Date.now()),
+      on,
+    );
+    const unplaced = latestPlan(on).tasks.filter(({ start }) => start === null).length;
+    showMoved(
+      change,
+      `終わっていないものを、いまから並べ直しました${unplaced ? `。${unplaced}件は入りません` : ''}`,
+    );
+  };
+
+  /** 「空きに移す」 */
+  const moveAll = () => {
+    const on = dayOfOperation();
+    const now = minuteOn(clock, on);
+    const change = operate((current) => moveToFree(current, on, now, Date.now()), on);
+    const moved = movedItems(change);
+    const unplacedIn = (doc: Doc) =>
+      makePlan(doc, on, now).tasks.filter(({ start }) => start === null);
+    const wereUnplaced = unplacedIn(change.before).map(({ item }) => item.id);
+    const lost = unplacedIn(change.after).filter(({ item }) => !wereUnplaced.includes(item.id));
+    const placed = latestPlan(on).tasks.filter(
+      ({ item, start }) => start !== null && moved.some(({ id }) => id === item.id),
+    );
+    const [onlyPlaced, onlyLost] = [placed, lost].map((tasks) =>
+      tasks.length === 1 ? tasks[0] : undefined,
+    );
+    const texts = [
+      onlyPlaced
+        ? `「${onlyPlaced.item.content.name}」を${formatClock(onlyPlaced.start ?? 0)}に移しました`
+        : placed.length && `${placed.length}件を空きに移しました`,
+      onlyLost
+        ? `「${onlyLost.item.content.name}」を外さないと収まりません`
+        : lost.length && `${lost.length}件を外さないと収まりません`,
+    ];
+    const [first] = placed;
+    if (first) setReveal({ itemId: first.item.id });
+    showMoved(change, texts.filter(Boolean).join('。'));
+  };
+
+  /** 完了の四角。もう一度押せば戻るので、知らせは出さない */
+  const switchDone = (item: Task) => {
+    const on = dayOfOperation();
+    const isDone = item.today.done !== undefined;
+    operate(
+      (current) =>
+        isDone
+          ? setDone(current, item, undefined, Date.now())
+          : complete(current, item, on, minuteOn(clock, on), Date.now()),
+      on,
+    );
+    setToast(null);
+    speakResult(`「${item.content.name}」を${isDone ? '未完了' : '完了'}にしました`);
+    // 判定の中と時間割の間を移ると、押した四角はなくなる
+    afterRender.current = () => {
+      if (document.activeElement === document.body)
+        focusFirst([doneButtonId(item.id), unfitDoneId(item.id)]);
+    };
+  };
+
+  const switchLock = (isLocked: boolean) => {
+    const on = dayOfOperation();
+    const change = operate(
+      (current) => setLock(current, isLocked ? on : undefined, Date.now()),
+      on,
+    );
+    showResult({
+      change,
+      text: isLocked
+        ? '予定を確定しました。選んだり完了にしたりしても、ほかの時刻は動きません'
+        : '確定を解除しました',
+      undo: (current) => restoreLock(current, change.before, change.after, Date.now()),
+      focusIds: [LOCK_BUTTON_ID],
+    });
+    afterRender.current = () => focusFirst([LOCK_BUTTON_ID, UNDO_BUTTON_ID]);
+  };
+
+  /** 確定しているので、動かさなかった */
+  const refuse = () =>
+    showToast({
+      text: '確定済みなので、動かしていません。時刻を押すと変えられます',
+      action: { label: '確定を解除', run: () => switchLock(false) },
+    });
+
+  /** 手で時刻を変えた */
+  const showStart = (item: Item, change: Change, message: Partial<Message> = {}) => {
+    const start = plannedNow(item)?.start ?? null;
+    const name = `「${item.content.name}」を`;
+    setReveal({ itemId: item.id });
+    showResult({
+      change,
+      text:
+        start === null
+          ? `${name}外さないと収まりません`
+          : `${name}${formatClock(start)}に動かしました`,
+      undo: (current) => restoreToday(current, item, Date.now()),
+      focusIds: [timeButtonId(item.id)],
+      ...message,
+    });
+  };
+
+  /** 左の時刻で ↑↓ を押した。使える時間の端では止まる */
+  const nudge = (item: Task, minutes: number) => {
+    const on = dayOfOperation();
+    if (isLockedOn(store.getState().doc, on)) {
+      refuse();
+      return;
+    }
+    const start = plannedNow(item, on)?.start;
+    if (typeof start !== 'number') return;
+    const { usable } = latestPlan(on);
+    const next = nearestStart(start + minutes, item.content.minutes, usable);
+    if (next === null || next === start) return;
+    const change = operate((current) => setStart(current, item, on, next, Date.now()), on);
+    // 続けて動かしている間は、1回の「元に戻す」で、最初の前まで戻せるようにする
+    const first = toast?.nudged?.id === item.id ? toast : undefined;
+    const from = first?.nudged ?? item;
+    showStart(
+      from,
+      { before: first?.change?.before ?? change.before, after: change.after },
+      { nudged: from },
+    );
+  };
+
+  const startDrag = () => {
+    const now = minuteOn(clock, day);
+    setHeld({ doc, plan: planAt(now), now });
+  };
+  const endDrag = (item: Task, start: number | null) => {
+    keepView();
+    setHeld(null);
+    if (start === null) return;
+    // 引いている途中に日付が変わっていたら、新しい日の時刻にする
+    const on = dayAfterOperation();
+    store.sync();
+    const current = store.getState().doc;
+    const target = current.items.find(({ id }) => id === item.id);
+    // 引いている途中に、別のタブで外す、削除する、完了にする、確定するをしていた
+    if (!target || !isTask(target) || target.today.done) return;
+    if (isLockedOn(current, on)) {
+      refuse();
+      return;
+    }
+    const change = operate((current) => setStart(current, target, on, start, Date.now()), on);
+    showStart(target, change);
+  };
+
+  const openTiming = ({ item, start, isManual }: PlannedTask, openerId: string) => {
+    if (start === null) return;
+    setTiming({ item, start, isManual, openerId, change: { before: latest, after: latest } });
+  };
+  /** 欄の値を、すぐに時間割へ出す。開いたときの始まりなら、開く前に戻す */
+  const changeStart = ({ item, start, change }: Timing, next: number, on = day) =>
+    operate(
+      (current) =>
+        next === start
+          ? restoreSlots(
+              restoreToday(current, item, Date.now()),
+              change.before,
+              change.after,
+              Date.now(),
+            )
+          : setStart(current, item, on, next, Date.now()),
+      on,
+    );
+  const closeTiming = (
+    { item, start, openerId, change }: Timing,
+    next: number,
+    isUnusable: boolean,
+  ) => {
+    // 途中に日付が変わっていたら、新しい日の時刻にする
+    const on = dayAfterOperation();
+    let { after } = change;
+    if (next !== start && on !== day)
+      ({ after } = operate((current) => setStart(current, item, on, next, Date.now()), on));
+    if (isUnusable) {
+      showToast({
+        text: `「${item.content.name}」の時刻は使えない値だったので、前のままです`,
+      });
+    } else if (next !== start) {
+      showStart(item, { before: change.before, after }, { focusIds: [openerId] });
+    }
+    setTiming(null);
+    afterRender.current = () => focusFirst([openerId, nameButtonId(item.id)]);
+  };
+  const returnToAuto = ({ item, openerId, change }: Timing) => {
+    const { after } = operate((current) => clearStart(current, item, Date.now()));
+    showStart(item, { before: change.before, after }, { focusIds: [openerId] });
+    setTiming(null);
+    afterRender.current = () => focusFirst([openerId, unfitDoneId(item.id), nameButtonId(item.id)]);
   };
 
   const back = (item: Item) => {
@@ -366,13 +642,13 @@ export function App({ store }: { store: Store }) {
   };
 
   const undo = (message: Message) => {
-    const { undo: revert, before } = message;
+    const { undo: revert, change } = message;
     if (!revert) return;
     keepView();
     const restoreView = afterRender.current;
     operate((current) => {
       const reverted = revert(current);
-      return before ? restoreSlots(reverted, before, Date.now()) : reverted;
+      return change ? restoreSlots(reverted, change.before, change.after, Date.now()) : reverted;
     });
     // 選んだ後に書き始めていたら、その文を残す
     if (message.draft && !isDirty(draft)) {
@@ -387,7 +663,7 @@ export function App({ store }: { store: Store }) {
     };
   };
 
-  const edit = (item: Item, openerId: string) => setEditing({ item, openerId, before: doc });
+  const edit = (item: Item, openerId: string) => setEditing({ item, openerId, before: latest });
   /** 時刻を決めるときの最初の値。もう時間割にあれば、その時刻 */
   const suggestStartOf = (item: Item) => (minutes: number) => {
     const placed = planAt(minuteOn(clock, day)).tasks.find((task) => task.item.id === item.id);
@@ -413,7 +689,7 @@ export function App({ store }: { store: Store }) {
       : '';
     if (changed) {
       showResult({
-        before,
+        change: { before, after: store.getState().doc },
         text: `「${content.name}」を直しました${notKept && `。${notKept}`}`,
         undo: (current) => writeContent(current, item, item.content, Date.now()),
         focusIds: openers,
@@ -427,6 +703,7 @@ export function App({ store }: { store: Store }) {
 
   const switchView = (next: View) => {
     if (next === view) return;
+    setNewItemId(null);
     const saved = scrolls[next];
     setScrolls({ ...scrolls, [view]: { top: document.documentElement.scrollTop, day } });
     setView(next);
@@ -438,7 +715,10 @@ export function App({ store }: { store: Store }) {
 
   const notice = problem && <ProblemNotice problem={problem} />;
   const { wishes, events } = listOrder(items);
-  const chosenCount = items.filter(isTask).length;
+  const tasks = tasksOf(items, day);
+  const doneCount = tasks.filter(({ today }) => today.done).length;
+  const liveCount = tasks.length - doneCount;
+  const isLocked = isLockedOn(doc, day);
   const showsList = !isPhone || view === 'list';
   const lastSeen = scrolls.today;
   const timetable = (!isPhone || view === 'today') && (
@@ -447,8 +727,10 @@ export function App({ store }: { store: Store }) {
       clock={clock}
       day={day}
       busy={busy}
+      heldNow={held?.now}
       planAt={planAt}
-      reveal={isPhone ? null : reveal}
+      isLocked={isLocked}
+      reveal={reveal}
       newId={newItemId}
       isPhone={isPhone}
       topRef={topRef}
@@ -456,7 +738,13 @@ export function App({ store }: { store: Store }) {
       initialScroll={isPhone && lastSeen?.day === day ? lastSeen.top : undefined}
       onEdit={edit}
       onDrop={(item) => drop([item], skipButtonId(item.id))}
+      onDone={switchDone}
+      onTime={openTiming}
+      onNudge={nudge}
       onUsable={changeUsable}
+      onDragStart={startDrag}
+      onDragEnd={endDrag}
+      onRefuse={refuse}
     />
   );
   const verdict = (
@@ -466,9 +754,21 @@ export function App({ store }: { store: Store }) {
       planAt={planAt}
       isCompact={isPhone && view === 'list'}
       isWriting={draft.text !== ''}
+      isLocked={isLocked}
       onEdit={edit}
       onDrop={drop}
+      onDone={switchDone}
       onRelay={relay}
+      onMoveToFree={moveAll}
+    />
+  );
+  const lockBar = (
+    <LockBar
+      isLocked={isLocked}
+      doneCount={doneCount}
+      count={tasks.length}
+      isPhone={isPhone}
+      onLock={switchLock}
     />
   );
   const tab = (name: View, label: ReactNode) => (
@@ -518,6 +818,7 @@ export function App({ store }: { store: Store }) {
             )}
           </div>
         )}
+        {isPhone && view === 'today' && lockBar}
       </div>
       {showsList && (
         <main className="list" ref={mainRef}>
@@ -546,6 +847,7 @@ export function App({ store }: { store: Store }) {
             key={toast.id}
             message={toast.text}
             onUndo={toast.undo && (() => undo(toast))}
+            action={toast.action}
             onClose={closeToast}
           />
         )}
@@ -559,7 +861,7 @@ export function App({ store }: { store: Store }) {
                 'today',
                 <>
                   今日やること
-                  {chosenCount > 0 && <small> {chosenCount}件</small>}
+                  {liveCount > 0 && <small> {liveCount}件</small>}
                 </>,
               )}
             </nav>
@@ -569,6 +871,7 @@ export function App({ store }: { store: Store }) {
       {!isPhone && (
         <div className="right">
           {verdict}
+          {lockBar}
           {timetable}
         </div>
       )}
@@ -584,6 +887,23 @@ export function App({ store }: { store: Store }) {
             operate((current) => writeContent(current, editing.item, content, Date.now()));
           }}
           onClose={(result) => closeEditing(editing, result)}
+        />
+      )}
+      {timing && (
+        <StartDialog
+          key={timing.item.id}
+          start={timing.start}
+          minutes={timing.item.content.minutes}
+          isManual={timing.isManual}
+          usable={planAt(minuteOn(clock, day)).usable}
+          openerId={timing.openerId}
+          onChange={(next) => {
+            setToast(null);
+            const { after } = changeStart(timing, next);
+            setTiming({ ...timing, change: { before: timing.change.before, after } });
+          }}
+          onAuto={() => returnToAuto(timing)}
+          onClose={(next, isUnusable) => closeTiming(timing, next, isUnusable)}
         />
       )}
       <div className="visually-hidden" role="status">
