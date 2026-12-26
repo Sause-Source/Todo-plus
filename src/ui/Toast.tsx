@@ -1,0 +1,43 @@
+import { useEffect, useState } from 'react';
+import { Icon } from './Icon';
+
+const TOAST_MS = 10_000;
+
+interface ToastProps {
+  message: string;
+  onUndo?: () => void;
+  onClose: () => void;
+}
+
+/** 操作の結果と「元に戻す」。読み上げは、App の role="status" で伝える */
+export function Toast({ message, onUndo, onClose }: ToastProps) {
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const paused = hovered || focused;
+
+  useEffect(() => {
+    if (paused) return;
+    const timer = window.setTimeout(onClose, TOAST_MS);
+    return () => window.clearTimeout(timer);
+  }, [paused, onClose]);
+
+  return (
+    <div
+      className="toast"
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+    >
+      <p>{message}</p>
+      {onUndo && (
+        <button type="button" className="button undo" onClick={onUndo}>
+          元に戻す
+        </button>
+      )}
+      <button type="button" className="button" aria-label="閉じる" onClick={onClose}>
+        <Icon name="x" small />
+      </button>
+    </div>
+  );
+}

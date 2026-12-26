@@ -1,0 +1,272 @@
+import { expect, test, type Page } from '@playwright/test';
+import { openWithItems, rows, showKeyboard, textField, timeField } from '../helpers/e2e';
+
+const isPhone = (page: Page) => (page.viewportSize()?.width ?? 0) < 900;
+const scrollTop = (page: Page) =>
+  page.evaluate(() =>
+    Math.max(document.documentElement.scrollTop, document.querySelector('main')?.scrollTop ?? 0),
+  );
+const scrollTo = (page: Page, top: number) =>
+  page.evaluate((y) => {
+    document.documentElement.scrollTop = y;
+    const main = document.querySelector('main');
+    if (main) main.scrollTop = y;
+  }, top);
+
+/** 横スクロール、欠けた文字、44px未満の部品、4.5:1未満の文字、青いボタンの数を調べる */
+const inspect = (page: Page) =>
+  page.evaluate(() => {
+    const problems: string[] = [];
+    const root = document.documentElement;
+    if (root.scrollWidth > root.clientWidth) problems.push(`横スクロール ${root.scrollWidth}`);
+
+    const channels = (color: string) => (color.match(/[\d.]+/g) ?? []).map(Number);
+    const luminance = (color: string) => {
+      const [r = 0, g = 0, b = 0] = channels(color).map((v) => {
+        const c = v / 255;
+        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const surface = (start: Element) => {
+      for (let el: Element | null = start; el; el = el.parentElement) {
+        const color = getComputedStyle(el).backgroundColor;
+        if ((channels(color)[3] ?? 1) > 0) return color;
+      }
+      return 'rgb(255, 255, 255)';
+    };
+
+    for (const el of document.querySelectorAll<HTMLElement>('#root *')) {
+      const box = el.getBoundingClientRect();
+      const label = `${el.tagName}.${el.className} ${el.textContent?.slice(0, 12)}`;
+      if (!box.width || el.closest('.visually-hidden, .highlight')) continue;
+      if (el.matches('button, input') && (box.width < 43.9 || box.height < 43.9))
+        problems.push(`小さい ${box.width}x${box.height} ${label}`);
+      if (box.right > innerWidth + 0.5 || box.left < -0.5) problems.push(`はみ出し ${label}`);
+      const hasText = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent?.trim());
+      if (!hasText && !el.matches('input')) continue;
+      // 文を書く欄は1行で、長い文は欄の中で横に動く
+      if (
+        !el.matches('.input') &&
+        el.scrollWidth > el.clientWidth + 1 &&
+        getComputedStyle(el).display !== 'inline'
+      )
+        problems.push(`欠け ${label}`);
+      const [a, b] = [luminance(getComputedStyle(el).color), luminance(surface(el))];
+      const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      if (ratio < 4.5) problems.push(`コントラスト ${ratio.toFixed(2)} ${label}`);
+    }
+    if (document.querySelectorAll('.primary').length > 1) problems.push('青いボタンが2つ以上');
+    return problems;
+  });
+
+for (const width of [360, 768, 899, 900, 1024, 1440]) {
+  test(`${width}px: 主な状態のどれでも、はみ出し、欠け、小さい部品、薄い文字がない`, async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    // 色が変わる途中を測らない
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize({ width, height: 740 });
+    const check = async (state: string) => {
+      expect(await inspect(page), state).toEqual([]);
+    };
+
+    await page.goto('/');
+    await check('何もない');
+    await page.getByRole('button', { name: '追加' }).click();
+    await check('名前が空');
+
+    await openWithItems(page, 50);
+    await check('50件');
+    await textField(page).fill('映画の感想 1時間半');
+    await check('書いている');
+    await timeField(page).fill('0');
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('alert')).toBeVisible();
+    await check('時間の間違い');
+    await page.keyboard.press('Escape');
+    await rows(page).nth(2).getByRole('button').first().click();
+    await check('直す');
+    await page.getByRole('textbox', { name: '名前' }).fill('');
+    await timeField(page).fill('あ');
+    await page.keyboard.press('Enter');
+    await check('直すときの間違い');
+    await page.locator('.veil').click({ position: { x: 5, y: 730 } });
+    await expect(page.locator('.toast')).toBeVisible();
+    await check('知らせ');
+
+    await page.evaluate(() => {
+      Storage.prototype.setItem = () => {
+        throw new DOMException('full', 'QuotaExceededError');
+      };
+    });
+    await rows(page)
+      .nth(1)
+      .getByRole('button', { name: /を削除$/ })
+      .click();
+    await expect(page.locator('.problem')).toBeInViewport({ ratio: 1 });
+    await check('保存できない');
+    if (width >= 900) {
+      expect((await page.locator('.problem').boundingBox())?.height).toBeLessThanOrEqual(47);
+    }
+  });
+}
+
+test('一覧が、PC で12行以上、スマホで7行以上見える。一覧より上は200px以下', async ({ page }) => {
+  await openWithItems(page, 50);
+  const height = page.viewportSize()?.height ?? 0;
+  const boxes = await Promise.all(
+    (await rows(page).all()).slice(0, 20).map((r) => r.boundingBox()),
+  );
+  const visible = boxes.filter((box) => box && box.y + box.height <= height);
+  expect(visible.length).toBeGreaterThanOrEqual(isPhone(page) ? 7 : 12);
+  expect(boxes[0]?.y).toBeLessThanOrEqual(200);
+});
+
+test('名前だけを書いているとき、開く部品は PC で72px以下。一覧は動かない', async ({ page }) => {
+  await openWithItems(page, 5);
+  const before = await rows(page).first().boundingBox();
+  await textField(page).fill('洗濯');
+  const panel = await page.locator('.add .panel').boundingBox();
+  expect(panel?.height).toBeLessThanOrEqual(72);
+  expect(await rows(page).first().boundingBox()).toEqual(before);
+});
+
+test('一覧の途中で、直す、削除、元に戻すをしても、位置が変わらない', async ({ page }) => {
+  await openWithItems(page, 50);
+  await scrollTo(page, 600);
+  const row = page.locator('[data-id="seed-20"]');
+  const top = async () => Math.round((await row.boundingBox())?.y ?? NaN);
+  const before = await top();
+
+  await row.getByRole('button').first().click();
+  await page.getByRole('button', { name: '長くする' }).click();
+  await page.keyboard.press('Escape');
+  expect(await scrollTop(page)).toBe(600);
+  await page.getByRole('button', { name: '元に戻す' }).click();
+  expect(await top()).toBe(before);
+
+  await page.getByRole('button', { name: '項目21を削除' }).click();
+  expect(await scrollTop(page)).toBe(600);
+  await page.getByRole('button', { name: '元に戻す' }).click();
+  expect(await top()).toBe(before);
+});
+
+test('一覧の途中を見ているときに別のタブで書いても、見ている行が動かない', async ({
+  page,
+  context,
+}) => {
+  await openWithItems(page, 50);
+  await scrollTo(page, 600);
+  const row = page.locator('[data-id="seed-20"]');
+  const before = await row.boundingBox();
+  const other = await context.newPage();
+  await other.goto('/');
+  await textField(other).fill('別のタブ');
+  await other.keyboard.press('Enter');
+  await expect(rows(page)).toHaveCount(51);
+  expect((await row.boundingBox())?.y).toBeCloseTo(before?.y ?? NaN, 0);
+});
+
+test('追加すると、一覧の一番上を見せる', async ({ page }) => {
+  await openWithItems(page, 50);
+  await scrollTo(page, 600);
+  await textField(page).fill('洗濯');
+  await page.keyboard.press('Enter');
+  expect(await scrollTop(page)).toBe(0);
+  await expect(rows(page).first()).toBeInViewport({ ratio: 1 });
+});
+
+test('↑↓で移った行は、上の固定した部分に隠れない', async ({ page }) => {
+  await openWithItems(page, 50);
+  await textField(page).focus();
+  for (let i = 0; i < 30; i++) await page.keyboard.press('ArrowDown');
+  for (let i = 0; i < 20; i++) await page.keyboard.press('ArrowUp');
+  const focused = page.locator('[data-id="seed-10"]').getByRole('button').first();
+  await expect(focused).toBeFocused();
+  const top = await page.locator('.top').boundingBox();
+  expect((await focused.boundingBox())?.y).toBeGreaterThanOrEqual(
+    (top?.y ?? 0) + (top?.height ?? 0),
+  );
+});
+
+for (const how of ['画面の高さが420px', '見えている高さだけが420px'] as const) {
+  test(`${how}でも、書く部品と編集のすべてに手が届く`, async ({ page }) => {
+    const width = page.viewportSize()?.width ?? 360;
+    await openWithItems(page, 50);
+    const shrink = async () => {
+      if (how === '画面の高さが420px') await page.setViewportSize({ width, height: 420 });
+      else await showKeyboard(page, 420);
+    };
+    const reachable = async (container: string) => {
+      const parts = page.locator(`${container} :is(button, input)`);
+      expect(await parts.count()).toBeGreaterThan(2);
+      for (const part of await parts.all()) {
+        await part.scrollIntoViewIfNeeded();
+        const box = await part.boundingBox();
+        expect(box?.y).toBeGreaterThanOrEqual(0);
+        expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(420);
+      }
+    };
+    await textField(page).fill('映画の感想 40分');
+    await shrink();
+    await reachable('.add .panel');
+    await textField(page).fill('');
+    await rows(page).nth(4).getByRole('button').first().click();
+    await reachable('.edit');
+  });
+}
+
+test('キーボードが出ていても、知らせはその上に出る', async ({ page }) => {
+  await openWithItems(page, 5);
+  await showKeyboard(page, 420);
+  await page.getByRole('button', { name: '項目1を削除' }).click();
+  const toast = await page.locator('.toast').boundingBox();
+  expect((toast?.y ?? 999) + (toast?.height ?? 0)).toBeLessThanOrEqual(420);
+});
+
+test('読み取った言葉の面が、欄の文字と同じ場所にある', async ({ page }) => {
+  await page.goto('/');
+  await textField(page).fill('洗濯 40分');
+  const { mark, start } = await page.evaluate(() => {
+    const input = document.querySelector<HTMLInputElement>('.add input');
+    const mark = document.querySelector('.highlight mark');
+    if (!input || !mark) throw new Error('部品がない');
+    const style = getComputedStyle(input);
+    const context = document.createElement('canvas').getContext('2d');
+    if (!context) throw new Error('canvas がない');
+    context.font = `${style.fontSize} ${style.fontFamily}`;
+    const textLeft =
+      input.getBoundingClientRect().left +
+      parseFloat(style.borderLeftWidth) +
+      parseFloat(style.paddingLeft);
+    return {
+      mark: mark.getBoundingClientRect().left,
+      start: textLeft + context.measureText('洗濯 ').width,
+    };
+  });
+  expect(Math.abs(mark - start)).toBeLessThan(1);
+});
+
+test('直しているとき、名前が2行になっても、編集の場所は動かない', async ({ page }) => {
+  await openWithItems(page, 10);
+  await rows(page).nth(4).getByRole('button').first().click();
+  const dialog = page.getByRole('dialog', { name: '直す' });
+  const before = await dialog.boundingBox();
+  const row = await rows(page).nth(4).boundingBox();
+  await page.getByRole('textbox', { name: '名前' }).fill('とても長い名前'.repeat(15));
+  expect((await rows(page).nth(4).boundingBox())?.height).toBeGreaterThan(row?.height ?? 999);
+  expect(await dialog.boundingBox()).toEqual(before);
+});
+
+test('横向きのスマホでキーボードが出たときも、書く部品の一番下まで手が届く', async ({ page }) => {
+  await page.setViewportSize({ width: 740, height: 360 });
+  await page.goto('/');
+  await textField(page).fill('映画の感想 40分');
+  await showKeyboard(page, 195);
+  const restore = page.getByRole('button', { name: '「40分」を名前に戻す' });
+  await restore.scrollIntoViewIfNeeded();
+  const box = await restore.boundingBox();
+  expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(195);
+});

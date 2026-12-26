@@ -1,0 +1,711 @@
+/* ---------- 土台 ---------- */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  scrollbar-color: var(--scrollbar) transparent;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 400 var(--size-body) / 1.5 var(--font);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+h1,
+h2,
+p,
+ul {
+  margin: 0;
+  padding: 0;
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+ul {
+  list-style: none;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+::selection {
+  background: var(--selection);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  border-radius: var(--radius-m);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.icon.small {
+  width: 14px;
+  height: 14px;
+  stroke-width: 2;
+}
+
+/* ---------- 共通の部品 ---------- */
+.button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--tap);
+  min-height: var(--tap);
+  padding: 0 var(--space-m);
+  border-radius: var(--radius-m);
+  color: var(--ink-2);
+  font-size: var(--size-button);
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background-color 0.15s;
+}
+
+.button:hover {
+  background: var(--bg-3);
+  color: var(--ink);
+}
+
+.button:active {
+  background: var(--bg-3-hover);
+}
+
+.button.sub {
+  background: var(--bg-3);
+  color: var(--ink);
+}
+
+.button.sub:hover {
+  background: var(--bg-3-hover);
+}
+
+.button.primary {
+  /* 灰色から変わる途中に、白い文字が読めなくなるのを防ぐ */
+  transition: none;
+  background: var(--accent);
+  color: var(--bg);
+}
+
+.button.primary:hover {
+  background: var(--accent-strong);
+}
+
+.button.primary:active {
+  background: var(--accent-press);
+}
+
+.button.primary:focus-visible {
+  outline-offset: 2px;
+}
+
+.input {
+  min-width: 0;
+  height: var(--tap);
+  padding: 0 var(--space-m);
+  border: 1px solid var(--control);
+  border-radius: var(--radius-m);
+  background: var(--bg);
+  font-size: var(--size-input);
+}
+
+.input:hover {
+  border-color: var(--ink-2);
+}
+
+.input:focus {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.input::placeholder {
+  color: var(--ink-2);
+  opacity: 1;
+}
+
+.input[aria-invalid='true'] {
+  border-color: var(--ng);
+  background: var(--ng-bg);
+}
+
+.error {
+  display: flex;
+  gap: var(--space-xs);
+  align-items: center;
+  padding-top: var(--space-xs);
+  color: var(--ng);
+  font-size: var(--size-sub);
+  line-height: 18px;
+}
+
+.panel {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l);
+  background: var(--bg);
+  box-shadow: var(--shadow);
+}
+
+/* ---------- 時間 ---------- */
+.time-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.time-label {
+  flex: none;
+  width: 92px;
+  font-size: var(--size-button);
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.time-label small {
+  display: block;
+  color: var(--ink-2);
+  font-size: var(--size-caption);
+  font-weight: 400;
+}
+
+.stepper {
+  display: flex;
+  height: 46px;
+  border: 1px solid var(--control);
+  border-radius: var(--radius-m);
+  background: var(--bg);
+}
+
+.stepper button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  color: var(--ink-2);
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.stepper button:hover {
+  background: var(--bg-3);
+  color: var(--ink);
+}
+
+.stepper button:active {
+  background: var(--bg-3-hover);
+}
+
+.stepper button:first-child {
+  border-radius: 5px 0 0 5px;
+}
+
+.stepper button:last-child {
+  border-radius: 0 5px 5px 0;
+}
+
+.stepper input {
+  width: 100px;
+  padding: 0;
+  border: 0;
+  border-inline: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+  font-size: var(--size-input);
+  text-align: center;
+}
+
+.stepper input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 0;
+}
+
+.stepper:has([aria-invalid='true']) {
+  border-color: var(--ng);
+  background: var(--ng-bg);
+}
+
+.time-field .error {
+  flex-basis: 100%;
+}
+
+/* ---------- 上の帯 ---------- */
+.top {
+  z-index: var(--layer-top);
+  background: var(--bg);
+}
+
+header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-s);
+  height: 44px;
+  padding: 0 var(--gutter);
+}
+
+.logo {
+  flex: none;
+  width: 24px;
+  height: 24px;
+}
+
+h1 {
+  font-weight: 700;
+}
+
+.date {
+  overflow: hidden;
+  color: var(--ink-2);
+  font-size: var(--size-sub);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.problem {
+  display: flex;
+  align-items: center;
+  gap: var(--space-s);
+  padding: 6px var(--space-m);
+  background: var(--ng-bg);
+  color: var(--ng);
+  font-size: var(--size-sub);
+  line-height: 1.35;
+}
+
+.problem p {
+  min-width: 0;
+  word-break: auto-phrase;
+}
+
+/* ---------- 書く ---------- */
+.add {
+  position: relative;
+  padding: var(--space-xs) var(--gutter) var(--space-s);
+}
+
+.add-line,
+.edit-line {
+  display: flex;
+  gap: var(--space-s);
+}
+
+.add-box {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  border-radius: var(--radius-m);
+}
+
+.add-box .input {
+  position: relative;
+  display: block;
+  width: 100%;
+  background: transparent;
+}
+
+.add-box:has([aria-invalid='true']) {
+  background: var(--ng-bg);
+}
+
+/* 読み取った言葉の面と下線。欄の文字の真後ろに、同じ文字を見えない色で重ねる */
+.highlight {
+  position: absolute;
+  inset: 0;
+  margin: 0 13px;
+  overflow: hidden;
+  color: transparent;
+  font-size: var(--size-input);
+  line-height: var(--tap);
+  white-space: pre;
+  pointer-events: none;
+}
+
+.highlight mark {
+  border-radius: 3px;
+  background: var(--bg-3);
+  box-shadow: 0 4px 0 0 var(--ink-2);
+  color: transparent;
+}
+
+.add .panel {
+  position: absolute;
+  top: calc(100% - 4px);
+  right: var(--space-s);
+  left: var(--space-s);
+  padding: var(--space-s) var(--space-m);
+}
+
+.restore {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: var(--space-s);
+  border-top: 1px solid var(--line);
+  color: var(--ink-2);
+  font-size: var(--size-sub);
+}
+
+.restore .button {
+  padding: 0 var(--space-xs);
+}
+
+.restore .button span {
+  padding: 2px 6px;
+  border-radius: var(--radius-s);
+  background: var(--bg-3);
+  color: var(--ink);
+  font-size: var(--size-sub);
+}
+
+.restore .button:hover {
+  background: none;
+}
+
+.restore .button:hover span {
+  background: var(--bg-3-hover);
+}
+
+/* ---------- 一覧 ---------- */
+.list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 28px;
+  margin: 0 var(--gutter);
+  /* 時間の文字を、行の時間とそろえる（ごみ箱44px＋余白8px） */
+  padding-right: 52px;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink-2);
+  font-size: var(--size-caption);
+}
+
+.list-head h2 {
+  color: var(--ink);
+  font-size: var(--size-sub);
+  font-weight: 600;
+}
+
+main {
+  /* 位置は自分で保つ。ブラウザの補正と重なると、2回動く */
+  overflow-anchor: none;
+  padding-bottom: 80px;
+}
+
+main ul {
+  padding: 0 var(--gutter);
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--tap);
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+}
+
+.row.new {
+  animation: written 1.2s;
+}
+
+@keyframes written {
+  0%,
+  50% {
+    background: var(--accent-bg);
+  }
+}
+
+.row-name {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-m);
+  align-items: center;
+  min-height: var(--tap);
+  padding: 3px var(--space-s) 3px 0;
+  border-radius: var(--radius-m);
+}
+
+.name {
+  line-height: 20px;
+}
+
+.time {
+  font-size: var(--size-sub);
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.time small {
+  color: var(--ink-2);
+  font-size: var(--size-caption);
+}
+
+@media (hover: hover) {
+  .row-name:hover .name {
+    text-decoration: underline;
+    text-decoration-color: var(--control);
+    text-underline-offset: 3px;
+  }
+}
+
+.delete {
+  display: grid;
+  place-items: center;
+  width: var(--tap);
+  height: var(--tap);
+  border-radius: var(--radius-m);
+  color: var(--control);
+  transition: background-color 0.15s;
+}
+
+.delete .icon {
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.5;
+}
+
+/* 指で消した後に、同じ場所に来た次の行が赤く残らないようにする */
+@media (hover: hover) {
+  .delete:hover {
+    background: var(--ng-bg);
+    color: var(--ng);
+  }
+}
+
+.empty {
+  max-width: 38em;
+  padding: 28px var(--gutter);
+  color: var(--ink-2);
+}
+
+.empty strong {
+  display: block;
+  margin-bottom: var(--space-xs);
+  color: var(--ink);
+  font-size: 16px;
+}
+
+/* ---------- 直す ---------- */
+.veil {
+  position: fixed;
+  inset: 0;
+  z-index: var(--layer-veil);
+}
+
+.edit {
+  position: fixed;
+  z-index: var(--layer-dialog);
+  max-height: calc(var(--visible-height, 100dvh) - 16px);
+  padding: var(--space-s) var(--space-m);
+}
+
+.edit:focus {
+  outline: none;
+}
+
+.edit-line .input {
+  flex: 1;
+}
+
+.edit .time-field {
+  margin-top: 6px;
+}
+
+/* ---------- 知らせ ---------- */
+.bottom {
+  position: fixed;
+  inset: auto 0 var(--covered, 0);
+  z-index: var(--layer-bottom);
+  pointer-events: none;
+}
+
+.bottom > * {
+  pointer-events: auto;
+}
+
+.bottom .problem {
+  padding-bottom: calc(6px + env(safe-area-inset-bottom));
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  margin: var(--space-s);
+  padding: 2px 2px 2px 14px;
+  border-radius: var(--radius-m);
+  background: var(--ink);
+  box-shadow: var(--shadow);
+  color: var(--bg);
+  font-size: var(--size-button);
+  line-height: 1.4;
+}
+
+.toast:last-child {
+  margin-bottom: calc(var(--space-s) + env(safe-area-inset-bottom));
+}
+
+.toast p {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 0;
+  word-break: auto-phrase;
+}
+
+.toast .button {
+  color: var(--bg);
+}
+
+.toast .button:hover {
+  background: var(--ink-hover);
+}
+
+.toast .undo {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.toast :focus-visible {
+  outline-color: var(--bg);
+}
+
+/* ---------- 骨組み ---------- */
+@media (max-width: 899px) {
+  .top {
+    position: sticky;
+    top: 0;
+  }
+
+  .row button {
+    /* 固定した部分の下に隠れた行へ、キーで移ったとき */
+    scroll-margin: 140px 0 80px;
+  }
+
+  .app:has(.bottom .problem) main {
+    padding-bottom: 180px;
+  }
+
+  .veil {
+    background: var(--veil);
+  }
+
+  .edit {
+    top: calc(var(--visible-top, 0px) + 8px);
+    right: var(--space-s);
+    left: var(--space-s);
+  }
+}
+
+@media (min-width: 900px) {
+  .app {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    height: 100dvh;
+  }
+
+  header {
+    height: 48px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  header .problem {
+    margin-left: var(--space-s);
+    padding-block: 4px;
+    border-radius: var(--radius-m);
+  }
+
+  .date {
+    flex: none;
+  }
+
+  .column {
+    max-width: 720px;
+    margin: 0 auto;
+  }
+
+  .add {
+    padding-top: var(--space-m);
+  }
+
+  .add .panel {
+    right: var(--gutter);
+    left: var(--gutter);
+    padding: 7px var(--space-m);
+  }
+
+  .time-label {
+    width: 62px;
+    font-size: var(--size-sub);
+  }
+
+  .stepper input {
+    width: 84px;
+    font-size: var(--size-body);
+  }
+
+  main {
+    overflow-y: auto;
+    scrollbar-gutter: stable both-edges;
+  }
+
+  .edit {
+    top: var(--top, 8px);
+    left: var(--left, 8px);
+    width: 536px;
+  }
+
+  .toast {
+    width: fit-content;
+    min-width: 380px;
+    max-width: 640px;
+  }
+
+  .bottom .toast {
+    margin: 0 auto 20px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

@@ -1,0 +1,57 @@
+/* 共通の値。正は DESIGN.md。部品の CSS に、色の値を直接書かない */
+:root {
+  --ink: #37352f;
+  --ink-2: #5f5d57;
+  --ink-hover: #55524a;
+  --bg: #ffffff;
+  --bg-3: #efefed;
+  --bg-3-hover: #e3e3e0;
+  --line: #e9e9e7;
+  --control: #8c8a85;
+  --scrollbar: #c9c8c4;
+  --accent: #1d6ab8;
+  --accent-strong: #17568f;
+  --accent-press: #124573;
+  --accent-bg: #e8f1fa;
+  --selection: #cfe2f5;
+  --ng: #b42d26;
+  --ng-bg: #fdeceb;
+  --veil: rgba(15, 15, 15, 0.32);
+  --shadow: 0 8px 28px rgba(15, 15, 15, 0.16), 0 1px 3px rgba(15, 15, 15, 0.12);
+
+  --font:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN',
+    'Yu Gothic UI', Meiryo, 'Noto Sans JP', sans-serif;
+  --size-input: 16px;
+  --size-body: 15px;
+  --size-button: 14px;
+  --size-sub: 13px;
+  --size-caption: 12px;
+
+  --radius-s: 4px;
+  --radius-m: 6px;
+  --radius-l: 10px;
+
+  --space-xs: 4px;
+  --space-s: 8px;
+  --space-m: 12px;
+  --space-l: 16px;
+  --space-xl: 24px;
+
+  /* 左右の余白。スマホ12px、PC20px */
+  --gutter: var(--space-m);
+  /* 押す部品の最小の大きさ */
+  --tap: 44px;
+
+  /* 重なりの順 */
+  --layer-top: 20;
+  --layer-bottom: 50;
+  --layer-veil: 55;
+  --layer-dialog: 60;
+}
+
+@media (min-width: 900px) {
+  :root {
+    --gutter: 20px;
+  }
+}

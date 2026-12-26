@@ -36,8 +36,8 @@ developer が準備の工程で上から順に行い、結果をこのファイ�
 | 依存の導入 | `npm ci`（パッケージを足すときは `npm install <名前>`） |
 | 起動 | `npm run dev`（表示された URL を開く。止めるときは Ctrl+C） |
 | テスト（すべて） | `npm test`（unit と integration。画面のテストは含まない） |
-| テスト（1ファイルだけ） | `npm test -- tests/unit/App.test.tsx` |
-| 画面のテスト（e2e） | `npm run test:e2e`（1ファイル、1つの画面幅だけなら `npm run test:e2e -- tests/e2e/smoke.spec.ts --project=mobile`） |
+| テスト（1ファイルだけ） | `npm test -- tests/unit/todo/readText.test.ts` |
+| 画面のテスト（e2e） | `npm run test:e2e`（1ファイル、1つの画面幅だけなら `npm run test:e2e -- tests/e2e/layout.spec.ts --project=mobile`） |
 | lint・型検査 | `npm run check`（ESLint、Prettier、`tsc` を順に実行。整形を直すのは `npm run format`） |
 | ビルド | `npm run build`（`dist/` に出力） |
 
@@ -78,9 +78,12 @@ developer が準備の工程で上から順に行い、結果をこのファイ�
 - ルートの `index.html` は Vite が場所を決めている。画面の入口は `src/main.tsx`。
 - TypeScript は 6.0 系に固定している。`typescript-eslint` が 6.1 以上に対応していないため、対応するまで 7 に上げない。
 - `npm run test:e2e` は、ビルドした画面をポート 4173 で開き、1440px（`pc`）と 360px（`mobile`）の2つの幅で Chrome を動かす。ポートが使われていると失敗する。専用ブラウザは入れない（`npx playwright install` は実行しない）。
+- `npm run test:e2e` は、`npm test` や `npm run check` と同時に動かさない。Chrome の起動が時間切れになり、関係のないテストが落ちる。
 - Vitest の `test` や `expect` は、使うファイルで `vitest` から読み込む。共通の準備は `tests/helpers/setup.ts` にある。
 - 型の設定は、`src/` が `tsconfig.app.json`、テストと設定ファイルが `tsconfig.test.json`。`src/` では Node.js の機能を使うと型検査で失敗する。
 - `src/` から `tests/` を読み込むと、ESLint が失敗する。
 - Markdown と `ai-docs/` は Prettier の対象外。
-- `tests/unit/App.test.tsx` と `tests/e2e/smoke.spec.ts` は環境確認用。最初の本物のテストができたら消す。`src/App.tsx` と `index.html` の「TODO」は仮の表示。
+- unit と integration では `tests/helpers/fakeStorage.ts` を保存先に使う。容量不足や、保存が使えない状態も作れる。画面は `tests/helpers/renderApp.tsx` で開く。同じ保存先を渡すと、開き直しや別のタブになる。
+- jsdom には `matchMedia` がないので、`tests/helpers/setup.ts` で PC の幅として答えている。スマホの幅は e2e で確かめる。
+- スマホのキーボードは、e2e の `showKeyboard`（`tests/helpers/e2e.ts`）で、`visualViewport` の高さだけを縮めて再現する。
 - GitHub Pages で開くための `base` の設定は、まだ入れていない（T7 で行う）。
