@@ -6,14 +6,30 @@ import {
   draftError,
   isDirty,
   keepWordAsName,
-  leaveDraftField,
   readDraft,
-  stepDraft,
-  typeDraftField,
+  touchParts,
   typeDraftText,
 } from '../../../src/todo/draft';
+import {
+  leaveTime,
+  setEnd,
+  setMinutes,
+  setStart,
+  stepTime,
+  switchClock,
+  switchRepeat,
+  typeTime,
+} from '../../../src/todo/parts';
 
 const write = (text: string, from: Draft = EMPTY_DRAFT) => typeDraftText(from, text);
+const stepDraft = (draft: Draft, direction: 1 | -1) =>
+  touchParts(draft, 'time', (parts) => stepTime(parts, direction));
+const typeDraftField = (draft: Draft, text: string) =>
+  touchParts(draft, 'time', (parts) => typeTime(parts, text));
+const leaveDraftField = (draft: Draft) => touchParts(draft, 'time', leaveTime);
+/** 読み取った言葉を、すべて名前に戻す */
+const keepAll = (draft: Draft) =>
+  readDraft(draft).words.reduce((kept, word) => keepWordAsName(kept, word), draft);
 
 describe('R1: 書きかけの読み取り', () => {
   test('時間を書かなければ、仮の30分になる', () => {
@@ -56,7 +72,7 @@ describe('R1: 書きかけの読み取り', () => {
   });
 
   test('名前に戻した言葉は、欄にある間だけ読まず、欄が空になったら忘れる', () => {
-    const kept = keepWordAsName(write('読書 40分'));
+    const kept = keepAll(write('読書 40分'));
     expect(readDraft(kept)).toMatchObject({ name: '読書 40分', estimated: true });
     expect(readDraft(write('読書 40分 朝', kept)).name).toBe('読書 40分 朝');
     expect(readDraft(write('読書 40分', write('', kept)))).toMatchObject({ minutes: 40 });
@@ -69,11 +85,147 @@ describe('R1: 書きかけの読み取り', () => {
   });
 });
 
+const at = (hours: number, minutes = 0) => hours * 60 + minutes;
+const startAt = (draft: Draft, start: number) =>
+  touchParts(draft, 'clock', (parts) => setStart(parts, start));
+const endAt = (draft: Draft, end: number) =>
+  touchParts(draft, 'end', (parts) => setEnd(parts, end));
+const switchTime = (draft: Draft) =>
+  touchParts(draft, 'clock', (parts) => switchClock(parts, at(9)));
+
+describe('R3: 時刻を、文と部品の両方で決めたとき', () => {
+  test('文に書いた時刻が、部品の値になって見える', () => {
+    expect(readDraft(write('会議 13:00-14:00'))).toMatchObject({
+      name: '会議',
+      start: at(13),
+      end: at(14),
+      minutes: 60,
+      estimated: false,
+    });
+    expect(readDraft(write('歯医者 15時'))).toMatchObject({ start: at(15), estimated: true });
+  });
+
+  test('部品で決めた後に文に書くと文の値、その後で部品を触ると部品の値になる', () => {
+    const byText = write('会議 15時', startAt(switchTime(write('会議')), at(10)));
+    expect(readDraft(byText).start).toBe(at(15));
+    const byParts = startAt(byText, at(11));
+    expect(byParts.text).toBe('会議');
+    expect(readDraft(byParts)).toMatchObject({ name: '会議', start: at(11) });
+  });
+
+  test('範囲は、時刻か時間のどちらを触っても、はじまりと長さの両方が部品の値になる', () => {
+    const range = write('会議 13:00-14:00 資料');
+    for (const [draft, start, minutes] of [
+      [startAt(range, at(15)), at(15), 60],
+      [endAt(range, at(15)), at(13), 120],
+      [stepDraft(range, 1), at(13), 75],
+    ] as const) {
+      expect(draft.text).toBe('会議 資料');
+      expect(readDraft(draft)).toMatchObject({ start, minutes });
+    }
+  });
+
+  test('時刻だけの言葉は、時間の部品を触っても残る。逆も同じ', () => {
+    const both = write('歯医者 15時 45分');
+    expect(stepDraft(both, 1).text).toBe('歯医者 15時');
+    expect(readDraft(stepDraft(both, 1))).toMatchObject({ start: at(15), minutes: 60 });
+    expect(startAt(both, at(16)).text).toBe('歯医者 45分');
+    expect(readDraft(startAt(both, at(16)))).toMatchObject({ start: at(16), minutes: 45 });
+  });
+
+  test('おわりを触ると、長さも決まるので、時間の言葉も消える', () => {
+    const draft = endAt(write('歯医者 15時 45分'), at(17));
+    expect(draft.text).toBe('歯医者');
+    expect(readDraft(draft)).toMatchObject({ start: at(15), minutes: 120 });
+  });
+
+  test('スイッチを切ると、文の中の時刻も消える', () => {
+    const draft = switchTime(write('会議 13:00-14:00'));
+    expect(draft.text).toBe('会議');
+    expect(readDraft(draft)).toMatchObject({ start: null, minutes: 60 });
+  });
+
+  test('くり返しを触っても、文は変わらない', () => {
+    const draft = touchParts(write('会議 13:00'), 'repeat', switchRepeat);
+    expect(draft.text).toBe('会議 13:00');
+    expect(readDraft(draft).repeat).toHaveLength(7);
+  });
+
+  test('名前に戻すのは、押した言葉だけ', () => {
+    const draft = write('歯医者 15時 45分');
+    const [clock] = readDraft(draft).words;
+    if (!clock) throw new Error('読めていない');
+    expect(readDraft(keepWordAsName(draft, clock))).toMatchObject({
+      name: '歯医者 15時',
+      start: null,
+      minutes: 45,
+    });
+  });
+
+  test.each([
+    ['会議 14:00-13:00', 'text', 'おわりは、はじまりより後の時刻にしてください'],
+    ['会議 13:00-13:00', 'text', 'おわりは、はじまりより後の時刻にしてください'],
+    ['会議 23:30 1h', 'text', 'おわりは23:59までにしてください'],
+    ['バイト 18時から24時', 'text', 'おわりは23:59までにしてください'],
+    ['バイト 22:00-26:00', 'text', 'おわりは23:59までにしてください'],
+    // 長さが24時間を超えても、間違いはおわりにある
+    ['バイト 5:00-29:30', 'text', 'おわりは23:59までにしてください'],
+    ['13:00-14:00', 'text', '名前を書いてください'],
+  ])('「%s」は追加できず、理由が出る', (text, where, message) => {
+    expect(draftError(write(text))).toEqual({ where, message });
+  });
+
+  test('おわりが24時以降の範囲は、おわり、はじまり、時間のどの部品でも直せる', () => {
+    const draft = write('バイト 18時から24時');
+    expect(readDraft(draft)).toMatchObject({ name: 'バイト', start: at(18), minutes: 360 });
+    const fixes = [
+      endAt(draft, at(23)),
+      touchParts(draft, 'clock', (parts) => setStart(parts, at(17))),
+      stepDraft(draft, -1),
+    ];
+    for (const fixed of fixes) {
+      expect(fixed.text).toBe('バイト');
+      expect(draftError(fixed)).toBeNull();
+    }
+    expect(readDraft(fixes[0] ?? draft)).toMatchObject({ start: at(18), end: at(23) });
+  });
+
+  test('範囲を1文字ずつ打つ途中で、理由も、違う時刻も出ない', () => {
+    const text = '会議 13:00-14:00';
+    for (let length = 1; length < text.length; length++) {
+      const typed = text.slice(0, length);
+      const { start, endError, estimated } = readDraft(write(typed));
+      expect([null, at(13)], typed).toContain(start);
+      expect({ endError, estimated }, typed).toEqual({ endError: null, estimated: true });
+    }
+  });
+
+  test('部品のおわりが使えないときは、おわりの欄の間違い', () => {
+    expect(draftError(endAt(switchTime(write('会議')), at(8)))).toEqual({
+      where: 'end',
+      message: 'おわりは、はじまりより後の時刻にしてください',
+    });
+    // 後から文に時刻を書けば、文の値になる
+    const rewritten = write('会議 13:00', endAt(switchTime(write('会議')), at(8)));
+    expect(draftError(rewritten)).toBeNull();
+  });
+});
+
 describe('R1: 書く部品を閉じたとき', () => {
   test.each(['', ' ', '　'])('文が「%s」なら、決めた時間を忘れて仮に戻す', (text) => {
     const draft = closeDraft(write(text, stepDraft(write('長押し'), 1)));
     expect(draft).toEqual(EMPTY_DRAFT);
     expect(closeDraft(typeDraftField(write(text), 'あ'))).toEqual(EMPTY_DRAFT);
+  });
+
+  test.each([
+    ['時刻', (draft: Draft) => startAt(switchTime(draft), at(13))],
+    ['切った時刻', (draft: Draft) => switchTime(switchTime(draft))],
+    ['くり返し', (draft: Draft) => touchParts(switchTime(draft), 'repeat', switchRepeat)],
+  ])('%sも忘れる。閉じるまでは、書きかけとみなす', (_, set) => {
+    const draft = write('', set(write('会議')));
+    expect(isDirty(draft)).toBe(true);
+    expect(closeDraft(draft)).toEqual(EMPTY_DRAFT);
   });
 
   test('文が残っていれば、何も変えない', () => {
@@ -106,5 +258,22 @@ describe('R1: 追加できない理由', () => {
 
   test('名前と時間が使えれば、理由はない', () => {
     expect(draftError(write('洗濯 40分'))).toBeNull();
+  });
+});
+
+describe('部品を触った後も、名前だった言葉は名前のまま', () => {
+  test('時間の部品を触っても、前に書いた「40分」を読み直さない', () => {
+    const draft = touchParts(typeDraftText(EMPTY_DRAFT, '読書 40分 20分'), 'time', (parts) =>
+      setMinutes(parts, 60),
+    );
+    expect(readDraft(draft)).toMatchObject({ name: '読書 40分', minutes: 60 });
+  });
+
+  test('おわりを触っても、範囲の後に書いた「40分」を読み直さない', () => {
+    const draft = touchParts(typeDraftText(EMPTY_DRAFT, '朝会 9:30-10:00 40分'), 'end', (parts) =>
+      setEnd(parts, 540),
+    );
+    expect(readDraft(draft)).toMatchObject({ name: '朝会 40分', start: 570, end: 540 });
+    expect(draftError(draft)?.where).toBe('end');
   });
 });

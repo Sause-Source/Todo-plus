@@ -321,7 +321,7 @@ describe('R1: 直す', () => {
   test('Tab は、編集の中で輪になる', async () => {
     const { user } = await start();
     await user.tab({ shift: true });
-    expect(screen.getByRole('button', { name: '長くする' })).toHaveFocus();
+    expect(screen.getByRole('switch', { name: '時刻を決める' })).toHaveFocus();
     await user.tab();
     expect(nameField()).toHaveFocus();
   });

@@ -1,19 +1,26 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react';
 import {
   type Draft,
   draftError,
   isDirty,
   keepWordAsName,
-  leaveDraftField,
   readDraft,
-  stepDraft,
-  typeDraftField,
+  touchParts,
   typeDraftText,
 } from '../todo/draft';
 import type { ContentInput } from '../todo/items';
+import { toInput } from '../todo/parts';
 import { ErrorText } from './ErrorText';
 import { handleFormEnter, isComposing, keepFocusOnPress } from './forms';
-import { TimeField } from './TimeField';
+import { PartsFields } from './PartsFields';
 import { useIsPhone } from './useIsPhone';
 import { getVisibleArea, watchVisibleArea } from './visibleArea';
 
@@ -28,22 +35,24 @@ interface AddFormProps {
   onDraft: (draft: Draft) => void;
   onOpen: (open: boolean) => void;
   onAdd: (input: ContentInput) => void;
+  /** 「時刻を決める」を初めて入れたときのはじまり */
+  suggestStart: (minutes: number) => number;
   /** 欄が空のときに ↓ を押した */
   onDown: () => void;
 }
 
 export function AddForm(props: AddFormProps) {
-  const { draft, open, textRef, onDraft, onOpen, onAdd, onDown } = props;
+  const { draft, open, textRef, onDraft, onOpen, onAdd, suggestStart, onDown } = props;
   const isPhone = useIsPhone();
   const formRef = useRef<HTMLFormElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const highlightRef = useRef<HTMLDivElement>(null);
   const timeRef = useRef<HTMLInputElement>(null);
-  const focusTime = useRef(false);
+  const endRef = useRef<HTMLInputElement>(null);
+  const focusNext = useRef<'time' | 'end' | null>(null);
   const [showErrors, setShowErrors] = useState(false);
 
   const reading = readDraft(draft);
-  const { word } = reading;
   const error = showErrors ? draftError(draft) : null;
   const panelOpen = open && isDirty(draft);
 
@@ -59,10 +68,8 @@ export function AddForm(props: AddFormProps) {
     if (highlightRef.current && textRef.current) {
       highlightRef.current.scrollLeft = textRef.current.scrollLeft;
     }
-    if (focusTime.current) {
-      focusTime.current = false;
-      timeRef.current?.focus();
-    }
+    if (focusNext.current) (focusNext.current === 'time' ? timeRef : endRef).current?.focus();
+    focusNext.current = null;
   });
   useEffect(() => watchVisibleArea(fitPanel), [fitPanel]);
 
@@ -88,13 +95,13 @@ export function AddForm(props: AddFormProps) {
     const found = draftError(draft);
     if (!found) {
       setShowErrors(false);
-      onAdd({ name: reading.name, minutes: reading.minutes, estimated: reading.estimated });
+      onAdd(toInput(reading.name, reading));
       return;
     }
     setShowErrors(true);
     onOpen(true);
     if (found.where === 'text') textRef.current?.focus();
-    else focusTime.current = true;
+    else focusNext.current = found.where;
   };
 
   const invalidText = error?.where === 'text';
@@ -119,9 +126,13 @@ export function AddForm(props: AddFormProps) {
       <div className="add-line">
         <div className="add-box">
           <div className="highlight" aria-hidden="true" ref={highlightRef}>
-            {draft.text.slice(0, word?.start)}
-            {word && <mark>{word.text}</mark>}
-            {word && draft.text.slice(word.end)}
+            {reading.words.map((word, i) => (
+              <Fragment key={word.from}>
+                {draft.text.slice(reading.words[i - 1]?.to ?? 0, word.from)}
+                <mark>{word.text}</mark>
+              </Fragment>
+            ))}
+            {draft.text.slice(reading.words.at(-1)?.to ?? 0)}
           </div>
           <input
             ref={textRef}
@@ -159,33 +170,33 @@ export function AddForm(props: AddFormProps) {
       {invalidText && <ErrorText id={ERROR_ID} message={error.message} />}
       {panelOpen && (
         <div className="panel" ref={panelRef}>
-          <TimeField
-            field={draft.time.field}
+          <PartsFields
+            parts={reading.parts}
             reading={reading}
-            showError={error?.where === 'time'}
-            inputRef={timeRef}
-            onType={(text) => change(typeDraftField(draft, text))}
-            onLeave={() => {
-              if (draft.time.field === null) return;
-              onDraft(leaveDraftField(draft));
-              if (reading.error) setShowErrors(true);
-            }}
-            onStep={(direction) => change(stepDraft(draft, direction))}
+            wrong={error?.where ?? null}
+            timeRef={timeRef}
+            endRef={endRef}
+            suggestStart={suggestStart}
+            onTouch={(kind, update) => change(touchParts(draft, kind, update))}
+            onLeaveWrongTime={() => setShowErrors(true)}
           />
-          {word && (
+          {reading.words.length > 0 && (
             <div className="restore">
               名前に戻す
-              <button
-                type="button"
-                className="button plain"
-                aria-label={`「${word.text}」を名前に戻す`}
-                onClick={() => {
-                  change(keepWordAsName(draft));
-                  textRef.current?.focus();
-                }}
-              >
-                <span>{word.text}</span>
-              </button>
+              {reading.words.map((word) => (
+                <button
+                  key={word.from}
+                  type="button"
+                  className="button plain"
+                  aria-label={`「${word.text}」を名前に戻す`}
+                  onClick={() => {
+                    change(keepWordAsName(draft, word));
+                    textRef.current?.focus();
+                  }}
+                >
+                  <span>{word.text}</span>
+                </button>
+              ))}
             </div>
           )}
         </div>

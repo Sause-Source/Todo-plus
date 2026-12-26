@@ -187,14 +187,19 @@ button {
   box-shadow: var(--shadow);
 }
 
-/* ---------- 時間 ---------- */
-.time-field {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+/* ---------- 部品（時間、くり返す、時刻） ---------- */
+.parts {
+  display: grid;
+  gap: 2px;
 }
 
-.time-label {
+.part {
+  display: flex;
+  align-items: center;
+  min-height: 46px;
+}
+
+.part-label {
   flex: none;
   width: 92px;
   font-size: var(--size-button);
@@ -202,11 +207,144 @@ button {
   line-height: 1.25;
 }
 
-.time-label small {
+.part-label small {
   display: block;
   color: var(--ink-2);
   font-size: var(--size-caption);
   font-weight: 400;
+}
+
+.hint {
+  color: var(--ink-2);
+  font-size: var(--size-sub);
+}
+
+p.hint {
+  padding: 2px 0 6px;
+}
+
+.switch {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 52px;
+  height: var(--tap);
+}
+
+.switch span {
+  position: relative;
+  width: 34px;
+  height: 20px;
+  border: 1.5px solid var(--control);
+  border-radius: 10px;
+  background: var(--bg);
+  transition:
+    background-color 0.15s,
+    border-color 0.15s;
+}
+
+.switch span::after {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--control);
+  transition:
+    transform 0.15s var(--ease),
+    background-color 0.15s;
+  content: '';
+}
+
+.switch:hover span {
+  border-color: var(--ink-2);
+}
+
+.switch[aria-checked='true'] span {
+  border-color: var(--ink-2);
+  background: var(--ink-2);
+}
+
+.switch[aria-checked='true'] span::after {
+  background: var(--bg);
+  transform: translateX(14px);
+}
+
+.weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(var(--tap), 1fr));
+  max-width: 392px;
+}
+
+.weekdays button {
+  display: grid;
+  gap: 3px;
+  align-content: center;
+  justify-items: center;
+  min-height: 48px;
+  border-radius: var(--radius-m);
+  color: var(--ink-2);
+  font-size: var(--size-sub);
+  line-height: 1.2;
+}
+
+.weekdays button:hover {
+  background: var(--bg-3);
+}
+
+.weekdays [aria-checked='true'] {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.weekdays span {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid var(--control);
+  border-radius: var(--radius-s);
+  background: var(--bg);
+}
+
+.weekdays .icon {
+  width: 12px;
+  height: 12px;
+  stroke-width: 3;
+  visibility: hidden;
+}
+
+.weekdays [aria-checked='true'] span {
+  border-color: var(--ink-2);
+  background: var(--ink-2);
+  color: var(--bg);
+}
+
+.weekdays [aria-checked='true'] .icon {
+  visibility: visible;
+}
+
+.clock-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-s);
+}
+
+.clock-part {
+  padding: 2px 0 6px;
+}
+
+/* 幅は、ブラウザの時刻の書き方（9:30、9:30 AM）に合わせる */
+.clock-input {
+  width: auto;
+  min-width: 78px;
+  padding: 0 var(--space-s);
+  text-align: center;
+}
+
+.clock-input::-webkit-calendar-picker-indicator {
+  display: none;
 }
 
 .stepper {
@@ -262,10 +400,6 @@ button {
 .stepper:has([aria-invalid='true']) {
   border-color: var(--ng);
   background: var(--ng-bg);
-}
-
-.time-field .error {
-  flex-basis: 100%;
 }
 
 /* ---------- 上の帯 ---------- */
@@ -424,13 +558,14 @@ h1 {
   font-weight: 600;
 }
 
-main {
+.list,
+.today {
   /* 位置は自分で保つ。ブラウザの補正と重なると、2回動く */
   overflow-anchor: none;
   padding-bottom: 80px;
 }
 
-main ul {
+.list ul {
   padding: 0 var(--gutter);
 }
 
@@ -441,7 +576,12 @@ main ul {
   border-bottom: 1px solid var(--line);
 }
 
-.row.new {
+.row.event {
+  grid-template-columns: 60px minmax(0, 1fr) var(--tap);
+}
+
+.row.new,
+.block.new {
   animation: written 1.2s;
 }
 
@@ -466,9 +606,14 @@ main ul {
   line-height: 20px;
 }
 
+.row-name .name {
+  display: block;
+}
+
 .time {
   font-size: var(--size-sub);
   line-height: 18px;
+  text-align: right;
   white-space: nowrap;
 }
 
@@ -477,8 +622,47 @@ main ul {
   font-size: var(--size-caption);
 }
 
+.event .time small {
+  display: block;
+  line-height: 16px;
+}
+
+.when {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--ink-2);
+  font-size: var(--size-caption);
+  line-height: 16px;
+}
+
+.when .icon {
+  width: 12px;
+  height: 12px;
+}
+
+.lead {
+  display: grid;
+  place-items: center;
+  height: var(--tap);
+  color: var(--ink-2);
+}
+
+.back {
+  padding: 0;
+}
+
+.events-head {
+  margin: 0 var(--gutter);
+  padding: 20px 0 var(--space-xs);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--size-sub);
+  font-weight: 600;
+}
+
 @media (hover: hover) {
-  .row-name:hover .name {
+  .row-name:hover .name,
+  .block-name:hover .name {
     text-decoration: underline;
     text-decoration-color: var(--control);
     text-underline-offset: 3px;
@@ -522,6 +706,201 @@ main ul {
   font-size: 16px;
 }
 
+/* ---------- 時間割 ---------- */
+.today {
+  padding-top: var(--space-xs);
+}
+
+.day-range {
+  display: grid;
+  justify-items: end;
+  padding-bottom: 14px;
+  color: var(--ink-2);
+  font-size: var(--size-sub);
+}
+
+.day-range .clock-line {
+  gap: 6px;
+}
+
+.day-range .clock-input {
+  color: var(--ink);
+}
+
+/* 左の80pxは、「いま」の札の列（28px）と、時刻の列 */
+.timeline {
+  --rail: 80px;
+
+  position: relative;
+  z-index: 0;
+  margin-left: var(--rail);
+}
+
+.hour {
+  position: absolute;
+  right: 0;
+  left: 0;
+  border-top: 1px solid var(--line);
+}
+
+.hour span {
+  position: absolute;
+  top: -9px;
+  right: calc(100% + 9px);
+  color: var(--ink-2);
+  font-size: var(--size-caption);
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.after-hours {
+  position: absolute;
+  right: 0;
+  left: 0;
+  background: var(--bg-2);
+}
+
+.gap {
+  position: absolute;
+  right: 0;
+  left: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  color: var(--ink-2);
+  font-size: var(--size-sub);
+  pointer-events: none;
+}
+
+.gap.tall {
+  place-items: start center;
+  padding-top: 22px;
+}
+
+.gap span {
+  padding: 0 6px;
+  background: var(--bg);
+}
+
+/* 予定の面の上、文字の下に引く */
+.now {
+  position: absolute;
+  right: 0;
+  left: calc(-1 * var(--rail));
+  z-index: 1;
+  margin-top: -1px;
+  border-top: 2px solid var(--ng);
+  pointer-events: none;
+}
+
+.now span {
+  position: absolute;
+  top: -10px;
+  left: 0;
+  padding: 0 2px;
+  border-radius: 3px;
+  background: var(--ng);
+  color: var(--bg);
+  font-size: var(--size-caption);
+  font-weight: 700;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.block {
+  --face: var(--bg-3);
+
+  position: absolute;
+  left: var(--left);
+  display: flex;
+  align-items: flex-start;
+  width: var(--width);
+  border-radius: var(--radius-m);
+  background: var(--face);
+}
+
+/* 開いてすぐ、名前の行数を測るまでの高さからは動かさない */
+.timeline.settled .block {
+  transition:
+    top 0.2s var(--ease),
+    height 0.2s var(--ease);
+}
+
+.block > * {
+  position: relative;
+  z-index: 2;
+}
+
+.block-time {
+  position: absolute;
+  top: 3px;
+  right: calc(100% + 9px);
+  background: var(--bg);
+  color: var(--ink-2);
+  font-size: var(--size-sub);
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.block-name {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-self: stretch;
+  min-width: 0;
+  min-height: var(--tap);
+  padding: 3px 2px 0 10px;
+  overflow: hidden;
+  border-radius: var(--radius-m);
+}
+
+.block-name > span {
+  width: fit-content;
+  background: var(--face);
+}
+
+.block-span {
+  color: var(--ink-2);
+  font-size: var(--size-caption);
+  line-height: 17px;
+  white-space: nowrap;
+}
+
+.skip {
+  padding: 0 var(--space-s);
+  font-size: var(--size-sub);
+  font-weight: 400;
+}
+
+.skip span {
+  padding: 0 2px;
+  background: var(--face);
+}
+
+.skip:hover {
+  background: var(--bg-3-hover);
+}
+
+.skip:hover span {
+  background: none;
+}
+
+.block.narrow {
+  flex-wrap: wrap;
+  align-content: flex-start;
+  width: calc(var(--width) - 2px);
+}
+
+.narrow .block-name {
+  flex-basis: 100%;
+  padding: 4px 6px;
+}
+
+/* 4つ以上並んで1行に入らないときは、「11:25–」の後で折り返す */
+.narrow .block-span {
+  white-space: normal;
+}
+
 /* ---------- 直す ---------- */
 .veil {
   position: fixed;
@@ -544,7 +923,7 @@ main ul {
   flex: 1;
 }
 
-.edit .time-field {
+.edit .parts {
   margin-top: 6px;
 }
 
@@ -560,8 +939,35 @@ main ul {
   pointer-events: auto;
 }
 
-.bottom .problem {
+.bottom .problem:last-child {
   padding-bottom: calc(6px + env(safe-area-inset-bottom));
+}
+
+nav {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding-bottom: env(safe-area-inset-bottom);
+  border-top: 1px solid var(--line);
+  background: var(--bg);
+}
+
+nav button {
+  height: var(--nav);
+  color: var(--ink-2);
+  font-size: var(--size-button);
+  text-align: center;
+}
+
+@media (hover: hover) {
+  nav button:hover {
+    background: var(--bg-3);
+  }
+}
+
+nav [aria-current] {
+  box-shadow: inset 0 2px 0 var(--ink);
+  color: var(--ink);
+  font-weight: 700;
 }
 
 .toast {
@@ -614,11 +1020,25 @@ main ul {
 
   .row button {
     /* 固定した部分の下に隠れた行へ、キーで移ったとき */
-    scroll-margin: 140px 0 80px;
+    scroll-margin: 140px 0 calc(80px + var(--nav));
   }
 
-  .app:has(.bottom .problem) main {
-    padding-bottom: 180px;
+  .list,
+  .today {
+    padding-bottom: calc(80px + var(--nav));
+  }
+
+  .today {
+    padding-right: var(--space-m);
+    padding-left: var(--space-s);
+  }
+
+  .app:has(.bottom .problem) :is(.list, .today) {
+    padding-bottom: calc(180px + var(--nav));
+  }
+
+  .clock-hint {
+    margin-left: var(--space-xs);
   }
 
   .veil {
@@ -633,10 +1053,39 @@ main ul {
 }
 
 @media (min-width: 900px) {
+  /* 上の帯の下に、左は書く欄と一覧、右は時間割。別々にスクロールする */
   .app {
     display: grid;
-    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) clamp(360px, 44vw - 60px, 760px);
     height: 100dvh;
+  }
+
+  .top {
+    display: contents;
+  }
+
+  header {
+    grid-column: 1 / -1;
+  }
+
+  .write {
+    z-index: var(--layer-top);
+    grid-area: 2 / 1;
+    background: var(--bg);
+  }
+
+  .list {
+    grid-area: 3 / 1;
+  }
+
+  .today {
+    grid-area: 2 / 2 / 4 / 3;
+    padding-right: var(--space-xl);
+    padding-left: var(--space-l);
+    border-left: 1px solid var(--line);
+    overflow-y: auto;
+    scrollbar-gutter: stable;
   }
 
   header {
@@ -654,11 +1103,6 @@ main ul {
     flex: none;
   }
 
-  .column {
-    max-width: 720px;
-    margin: 0 auto;
-  }
-
   .add {
     padding-top: var(--space-m);
   }
@@ -669,9 +1113,47 @@ main ul {
     padding: 7px var(--space-m);
   }
 
-  .time-label {
-    width: 62px;
+  .parts-line {
+    display: flex;
+    gap: 0 clamp(16px, (100vw - 780px) / 8, 28px);
+    white-space: nowrap;
+  }
+
+  .edit .parts-line {
+    gap: 0 18px;
+  }
+
+  .part-label {
+    width: auto;
     font-size: var(--size-sub);
+  }
+
+  .part-label.time-label {
+    width: 62px;
+  }
+
+  .switch {
+    width: 48px;
+  }
+
+  .weekdays-line {
+    display: flex;
+    align-items: center;
+    gap: var(--space-s);
+  }
+
+  .weekdays {
+    flex: none;
+    grid-template-columns: repeat(7, var(--tap));
+  }
+
+  .weekdays-part,
+  .clock-part {
+    margin-left: 62px;
+  }
+
+  .edit .clock-hint {
+    display: none;
   }
 
   .stepper input {
@@ -679,9 +1161,8 @@ main ul {
     font-size: var(--size-body);
   }
 
-  main {
+  .list {
     overflow-y: auto;
-    scrollbar-gutter: stable both-edges;
   }
 
   .edit {
@@ -698,6 +1179,18 @@ main ul {
 
   .bottom .toast {
     margin: 0 auto 20px;
+  }
+}
+
+@media (min-width: 900px) and (max-width: 1023px) {
+  .add .weekdays-part {
+    margin-left: 0;
+  }
+}
+
+@media (min-width: 900px) and (max-width: 1199px) {
+  .clock-hint {
+    display: none;
   }
 }
 

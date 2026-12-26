@@ -1,6 +1,12 @@
 import { describe, expect, test, vi } from 'vitest';
 import { STORAGE_KEY, type Store, createStore } from '../../../src/storage/store';
-import { addItem, deleteItem, writeContent } from '../../../src/todo/items';
+import {
+  addItem,
+  dayWindow,
+  deleteItem,
+  setDayWindow,
+  writeContent,
+} from '../../../src/todo/items';
 import { FakeStorage } from '../../helpers/fakeStorage';
 
 let clock = 1000;
@@ -197,6 +203,29 @@ describe('R9: 同じアプリを2つのタブで開いたとき', () => {
 
     expect(names(right)).toEqual(['洗濯と乾燥']);
     expect(names(open(storage))).toEqual(['洗濯と乾燥']);
+  });
+
+  test('片方で使える時間を変え、もう片方で項目を書いても、両方が残る', () => {
+    const storage = new FakeStorage();
+    const left = open(storage);
+    const right = open(storage);
+    left.change((doc) => setDayWindow(doc, 540, 1200, 5000));
+    add(right, '右');
+    add(left, '左');
+    right.sync();
+    for (const store of [left, right, open(storage)]) {
+      expect(dayWindow(store.getState().doc)).toMatchObject({ start: 540, end: 1200 });
+      expect(names(store)).toEqual(['左', '右']);
+    }
+  });
+
+  test('使える時間を両方で変えたら、後の変更が残る', () => {
+    const storage = new FakeStorage();
+    const left = open(storage);
+    const right = open(storage);
+    right.change((doc) => setDayWindow(doc, 600, 1260, 6000));
+    left.change((doc) => setDayWindow(doc, 540, 1200, 5000));
+    expect(dayWindow(left.getState().doc)).toMatchObject({ start: 600, end: 1260 });
   });
 
   test('ほぼ同時の保存で片方が上書きされても、次に合わせたときに戻る', () => {

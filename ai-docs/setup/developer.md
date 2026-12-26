@@ -85,5 +85,9 @@ developer が準備の工程で上から順に行い、結果をこのファイ�
 - Markdown と `ai-docs/` は Prettier の対象外。
 - unit と integration では `tests/helpers/fakeStorage.ts` を保存先に使う。容量不足や、保存が使えない状態も作れる。画面は `tests/helpers/renderApp.tsx` で開く。同じ保存先を渡すと、開き直しや別のタブになる。
 - jsdom には `matchMedia` がないので、`tests/helpers/setup.ts` で PC の幅として答えている。スマホの幅は e2e で確かめる。
+- 画面のテストの並列は2に固定している（`playwright.config.ts` の `workers`）。全部で約4〜5分かかる。
+- `npm run preview` を動かしたままだと、ポートが違っても `npm run test:e2e` は始まらない（Vite が二重の起動を止める）。先に止める。
+- 時刻を決めて確かめるとき、e2e は `openWithEvents`（`tests/helpers/e2e.ts`）で6月10日（水）9:10 に開き、`page.clock.runFor` で進める。integration は `vi.useFakeTimers` を使う。
+- jsdom は大きさを測れず、`scrollIntoView` もない。時間割の高さ、重なり、スクロールの位置は e2e で確かめる。
 - スマホのキーボードは、e2e の `showKeyboard`（`tests/helpers/e2e.ts`）で、`visualViewport` の高さだけを縮めて再現する。
 - GitHub Pages で開くための `base` の設定は、まだ入れていない（T7 で行う）。

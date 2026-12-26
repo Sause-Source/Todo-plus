@@ -1,0 +1,281 @@
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+  type RefObject,
+} from 'react';
+import { type Event, type Item, spanOf } from '../todo/items';
+import { arrangeColumns, freeSpans, type Span } from '../todo/schedule';
+import { formatClock, formatMinutes } from '../todo/time';
+import { type Clock, minuteOn } from './clock';
+import { DayRange } from './DayRange';
+import { createTimeScale, type TimeScale } from './timeScale';
+
+export const blockButtonId = (itemId: string) => `block-${itemId}`;
+export const skipButtonId = (itemId: string) => `skip-${itemId}`;
+
+const HOUR = 60;
+const LINE_HEIGHT = 20;
+/** これより短い空きには、文字を出さない */
+const MIN_GAP_MINUTES = 15;
+const MIN_GAP_HEIGHT = 24;
+const TALL_GAP_HEIGHT = 200;
+
+/** 名前のほかに要る高さ。横に並んで細くなったものは、部品が縦に並ぶ */
+function extraHeight(columns: number, width: number): number {
+  if (columns === 1) return 28;
+  const columnWidth = width / columns;
+  return columnWidth < 98 ? 180 : columnWidth < 150 ? 136 : 122;
+}
+
+/** 画面で測った値。幅が分からないうちは0 */
+interface Measured {
+  width: number;
+  /** 項目の番号ごとの、名前の行数 */
+  lines: Record<string, number>;
+}
+
+/** 前に描いたときの、いまの線と軸。見ていた時刻を保つために使う */
+interface Drawn {
+  scale: TimeScale;
+  /** スクロールしていないときの、軸の上端の位置 */
+  top: number;
+  now: number;
+  day: number;
+}
+
+interface TimetableProps {
+  clock: Clock;
+  day: number;
+  /** 書いている途中か、編集の途中。勝手にスクロールしない */
+  busy: boolean;
+  /** 今日の予定。置いた順 */
+  events: Event[];
+  usable: Span;
+  /** いま書いた項目。少しの間、目立たせる */
+  newId: string | null;
+  isPhone: boolean;
+  /** 上と下に固定した部分。スマホだけで使う */
+  topRef: RefObject<HTMLElement | null>;
+  bottomRef: RefObject<HTMLElement | null>;
+  /** 前に見ていた位置。なければ、いまの線が見える所を出す */
+  initialScroll: number | undefined;
+  onEdit: (item: Item, openerId: string) => void;
+  onSkip: (item: Item) => void;
+  onUsable: (usable: Span) => void;
+}
+
+export function Timetable(props: TimetableProps) {
+  const { clock, day, busy, events, usable, newId, isPhone, topRef, bottomRef } = props;
+  const { initialScroll, onEdit, onSkip, onUsable } = props;
+  const now = useSyncExternalStore(clock.subscribe, () => minuteOn(clock, day));
+  const rootRef = useRef<HTMLElement>(null);
+  const timelineRef = useRef<HTMLDivElement>(null);
+  const drawn = useRef<Drawn>(null);
+  /** 最後に見ていた位置。時間割が短くなると、描いた時点でブラウザがスクロールを詰めてしまう */
+  const lastScroll = useRef(0);
+  const [measured, setMeasured] = useState<Measured>({ width: 0, lines: {} });
+  /** 測った値で描いてあるか。違えば、すぐに描き直すので、スクロールの位置はまだ決めない */
+  const isSettled = useRef(false);
+  const [resizes, remeasure] = useReducer((count: number) => count + 1, 0);
+
+  const blocks = useMemo(() => {
+    const columns = arrangeColumns(events.map(spanOf));
+    return events
+      .map((event, i) => {
+        const { column = 0, columns: count = 1 } = columns[i] ?? {};
+        const nameHeight = (measured.lines[event.id] ?? 1) * LINE_HEIGHT;
+        return {
+          event,
+          ...spanOf(event),
+          column,
+          columns: count,
+          minHeight: nameHeight + extraHeight(count, measured.width),
+        };
+      })
+      .sort((a, b) => a.start - b.start || a.column - b.column);
+  }, [events, measured]);
+
+  // 使える時間、いま、すべての項目が入る範囲を、1時間単位に広げる
+  const from =
+    Math.floor(Math.min(usable.start, now, ...blocks.map((block) => block.start)) / HOUR) * HOUR;
+  const to =
+    Math.ceil(Math.max(usable.end, now, ...blocks.map((block) => block.end)) / HOUR) * HOUR;
+  const scale = useMemo(() => createTimeScale(from, to, blocks), [from, to, blocks]);
+
+  useEffect(() => {
+    window.addEventListener('resize', remeasure);
+    return () => window.removeEventListener('resize', remeasure);
+  }, []);
+
+  // 名前が折り返す行数を測り、違っていたら、高さを直して描き直す
+  useLayoutEffect(() => {
+    const timeline = timelineRef.current;
+    if (!timeline) return;
+    const next: Measured = { width: timeline.clientWidth, lines: {} };
+    for (const block of timeline.querySelectorAll<HTMLElement>('[data-block]')) {
+      const height = block.querySelector<HTMLElement>('.name')?.offsetHeight ?? 0;
+      next.lines[block.dataset.block ?? ''] = Math.max(1, Math.round(height / LINE_HEIGHT));
+    }
+    isSettled.current = JSON.stringify(next) === JSON.stringify(measured);
+    if (!isSettled.current) setMeasured(next);
+  }, [blocks, measured, resizes]);
+
+  useLayoutEffect(() => {
+    const timeline = timelineRef.current;
+    const root = rootRef.current;
+    if (!timeline || !root || !isSettled.current) return;
+
+    const scroller = isPhone ? document.documentElement : root;
+    const viewTop =
+      (isPhone ? topRef.current : root)?.getBoundingClientRect()[isPhone ? 'bottom' : 'top'] ?? 0;
+    const viewBottom = isPhone
+      ? (bottomRef.current?.getBoundingClientRect().top ?? window.innerHeight)
+      : root.getBoundingClientRect().bottom;
+    const top = timeline.getBoundingClientRect().top + scroller.scrollTop;
+    timeline.classList.add('settled');
+    const before = drawn.current;
+    drawn.current = { scale, top, now, day };
+
+    const showNow = () => {
+      const y = top + scale.y(now) - viewTop;
+      scroller.scrollTop = y < window.innerHeight * 0.4 ? 0 : y - 90;
+    };
+    if (!before || before.day !== day) {
+      if (!before && initialScroll !== undefined) scroller.scrollTop = initialScroll;
+      else showNow();
+      return;
+    }
+
+    /** いまの線が、見えている範囲にあるか */
+    const seesNow = (at: Drawn) => {
+      const y = at.top + at.scale.y(at.now) - scroller.scrollTop;
+      return y >= viewTop + 4 && y <= viewBottom - 12;
+    };
+    const sawNow = seesNow(before);
+    // 一番上に見えていた時刻を、同じ高さに残す
+    const isAtEnd = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1;
+    const scrolled = isAtEnd
+      ? Math.max(scroller.scrollTop, lastScroll.current)
+      : scroller.scrollTop;
+    const seen = viewTop + scrolled - before.top;
+    if (seen > 0 && seen < before.scale.height) {
+      const moved = top + scale.y(before.scale.time(seen)) - (viewTop + scroller.scrollTop);
+      if (Math.abs(moved) > 0.5) scroller.scrollTop += moved;
+    }
+    if (before.now !== now && sawNow && !busy && !seesNow(drawn.current)) showNow();
+  });
+
+  useEffect(() => {
+    const target = isPhone ? window : rootRef.current;
+    const keep = () => {
+      lastScroll.current = (isPhone ? document.documentElement : rootRef.current)?.scrollTop ?? 0;
+    };
+    target?.addEventListener('scroll', keep, { passive: true });
+    return () => target?.removeEventListener('scroll', keep);
+  }, [isPhone]);
+
+  const hours: number[] = [];
+  for (let time = from; time <= to; time += HOUR) hours.push(time);
+  const labels = blocks.filter((block) => block.columns === 1).map((block) => scale.y(block.start));
+  /** 予定の時刻と重なる所は、1時間ごとの時刻を省く */
+  const isCovered = (y: number) => labels.some((label) => y > label - 6 && y < label + 34);
+
+  const gaps = freeSpans(usable, now, blocks)
+    .map(({ start, end }) => ({
+      minutes: end - start,
+      top: scale.y(start),
+      height: scale.y(end) - scale.y(start),
+    }))
+    .filter(({ minutes, height }) => minutes >= MIN_GAP_MINUTES && height >= MIN_GAP_HEIGHT);
+
+  const Root = isPhone ? 'main' : 'section';
+  return (
+    <Root className="today" aria-label="今日やること" ref={rootRef}>
+      <DayRange day={usable} onChange={onUsable} />
+      <div className="timeline" ref={timelineRef} style={{ height: scale.height }}>
+        <div aria-hidden="true">
+          {hours.map((time) => (
+            <div key={time} className="hour" style={{ top: scale.y(time) }}>
+              {!isCovered(scale.y(time)) && <span>{formatClock(time)}</span>}
+            </div>
+          ))}
+          {to > usable.end && (
+            <div
+              className="after-hours"
+              style={{ top: scale.y(usable.end), height: scale.height - scale.y(usable.end) }}
+            />
+          )}
+        </div>
+        {gaps.map(({ minutes, top, height }) => (
+          <p
+            key={top}
+            className={height > TALL_GAP_HEIGHT ? 'gap tall' : 'gap'}
+            style={{ top, height }}
+          >
+            <span>空き {formatMinutes(minutes)}</span>
+          </p>
+        ))}
+        <div className="now" style={{ top: scale.y(now) }}>
+          <span>いま</span>
+        </div>
+        {blocks.length > 0 && (
+          <ul aria-label="時間割">
+            {blocks.map(({ event, start, end, column, columns }) => {
+              const { id, content } = event;
+              const top = scale.y(start);
+              const style = {
+                top: top + 1,
+                height: scale.y(end) - top - 1,
+                '--left': `${(column / columns) * 100}%`,
+                '--width': `${100 / columns}%`,
+              } as CSSProperties;
+              return (
+                <li
+                  key={id}
+                  data-block={id}
+                  className={`block ${columns > 1 ? 'narrow' : ''} ${id === newId ? 'new' : ''}`}
+                  style={style}
+                >
+                  {columns === 1 && (
+                    <span className="block-time" aria-hidden="true">
+                      {formatClock(start)}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    id={blockButtonId(id)}
+                    className="block-name"
+                    title="名前や時間を直す"
+                    aria-haspopup="dialog"
+                    onClick={() => onEdit(event, blockButtonId(id))}
+                  >
+                    <span className="name">{content.name}</span>
+                    <span className="block-span">
+                      {formatClock(start)}–{formatClock(end)}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    id={skipButtonId(id)}
+                    className="button skip"
+                    title="今日から外す。一覧には残ります"
+                    aria-label={`${content.name}を今日から外す`}
+                    onClick={() => onSkip(event)}
+                  >
+                    <span>外す</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+    </Root>
+  );
+}

@@ -1,7 +1,6 @@
 import { useEffect, useId, useRef, type PointerEvent, type RefObject } from 'react';
-import type { TimeReading } from '../todo/draft';
+import type { PartsReading } from '../todo/parts';
 import { formatMinutes } from '../todo/time';
-import { ErrorText } from './ErrorText';
 import { Icon } from './Icon';
 
 const HOLD_DELAY_MS = 450;
@@ -70,28 +69,27 @@ function StepButton({ label, icon, onStep }: StepButtonProps) {
 interface TimeFieldProps {
   /** 欄に入力中の文字。null は、入力していない */
   field: string | null;
-  reading: TimeReading;
-  showError: boolean;
+  reading: PartsReading;
+  /** 出している理由の id。理由を出していなければ undefined */
+  errorId?: string;
   inputRef: RefObject<HTMLInputElement | null>;
   onType: (text: string) => void;
   onLeave: () => void;
   onStep: (direction: 1 | -1) => void;
 }
 
-/** 時間の部品。追加と編集で同じものを使う */
+/** 時間の部品。間違いの理由は、PartsFields が下に出す */
 export function TimeField(props: TimeFieldProps) {
-  const { field, reading, showError, inputRef, onType, onLeave, onStep } = props;
+  const { field, reading, errorId, inputRef, onType, onLeave, onStep } = props;
   const labelId = useId();
-  const errorId = useId();
   const minutes = formatMinutes(reading.minutes);
-  const error = showError ? reading.error : null;
   // 打っている間は、読んだ値を見せる
   const typedNote = field !== null && !reading.error ? minutes : null;
   const note = typedNote ?? (reading.estimated ? '（仮）' : null);
 
   return (
-    <div className="time-field" data-enter-submits>
-      <span className="time-label">
+    <div className="part">
+      <span className="part-label time-label">
         <span id={labelId}>時間</span>
         {note && <small>{note}</small>}
       </span>
@@ -103,8 +101,8 @@ export function TimeField(props: TimeFieldProps) {
           autoComplete="off"
           maxLength={12}
           aria-label="かかる時間（分）"
-          aria-invalid={error !== null}
-          aria-describedby={error ? errorId : undefined}
+          aria-invalid={errorId !== undefined}
+          aria-describedby={errorId}
           value={field ?? minutes}
           onChange={(event) => onType(event.target.value)}
           onBlur={onLeave}
@@ -120,7 +118,6 @@ export function TimeField(props: TimeFieldProps) {
         />
         <StepButton label="長くする" icon="plus" onStep={() => onStep(1)} />
       </div>
-      {error && <ErrorText id={errorId} message={error} />}
     </div>
   );
 }

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Icon } from './Icon';
 
 const TOAST_MS = 10_000;
+export const UNDO_BUTTON_ID = 'undo';
 
 interface ToastProps {
   message: string;
@@ -31,7 +32,7 @@ export function Toast({ message, onUndo, onClose }: ToastProps) {
     >
       <p>{message}</p>
       {onUndo && (
-        <button type="button" className="button undo" onClick={onUndo}>
+        <button type="button" id={UNDO_BUTTON_ID} className="button undo" onClick={onUndo}>
           元に戻す
         </button>
       )}

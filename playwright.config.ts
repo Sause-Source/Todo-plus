@@ -5,6 +5,8 @@ const url = 'http://localhost:4173';
 export default defineConfig({
   testDir: 'tests/e2e',
   forbidOnly: !!process.env.CI,
+  // 並列が多いと、Chrome の起動や応答が止まり、関係のないテストが落ちる
+  workers: 2,
   reporter: 'list',
   use: {
     baseURL: url,

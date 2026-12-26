@@ -1,68 +1,56 @@
-import { normalize, readMinutes, readText, type TimeWord } from './readText';
-import { DEFAULT_MINUTES, minutesError, stepMinutes } from './time';
-
-/** 「時間」の部品の状態。追加と編集で同じものを使う */
-export interface TimeDraft {
-  /** 部品で決めた値。null は、決めていない（仮） */
-  minutes: number | null;
-  /** 欄に入力中の文字。null は、入力していない */
-  field: string | null;
-}
-
-export interface TimeReading {
-  minutes: number;
-  estimated: boolean;
-  /** 欄の文字が使えない理由。その間、minutes は前の値のまま */
-  error: string | null;
-}
-
-export function readTime(time: TimeDraft): TimeReading {
-  const typed = time.field === null ? null : readMinutes(time.field);
-  const error = time.field === null ? null : minutesError(typed);
-  const minutes = typed !== null && !error ? typed : time.minutes;
-  return { minutes: minutes ?? DEFAULT_MINUTES, estimated: minutes === null, error };
-}
-
-export function stepTime(time: TimeDraft, direction: 1 | -1): TimeDraft {
-  return { minutes: stepMinutes(readTime(time).minutes, direction), field: null };
-}
-
-/** 欄を離れたとき。使えない文字は、直せるように残す */
-export function leaveTimeField(time: TimeDraft): TimeDraft {
-  if (time.field === null) return time;
-  const { minutes, error } = readTime(time);
-  return error ? time : { minutes, field: null };
-}
+import { EMPTY_PARTS, type Parts, type PartsReading, readParts, setMinutes } from './parts';
+import { normalize, readText, type ReadWord } from './readText';
+import { minutesError } from './time';
 
 /** 書く欄の、書きかけの内容 */
-export interface Draft {
+export interface Draft extends Parts {
   text: string;
   /** 「名前に戻す」を押した言葉 */
   keepAsName: string[];
-  time: TimeDraft;
 }
 
-export const EMPTY_DRAFT: Draft = {
-  text: '',
-  keepAsName: [],
-  time: { minutes: null, field: null },
-};
+export const EMPTY_DRAFT: Draft = { text: '', keepAsName: [], ...EMPTY_PARTS };
 
-export interface DraftReading extends TimeReading {
+export interface DraftReading extends PartsReading {
   name: string;
-  word: TimeWord | null;
+  words: ReadWord[];
+  /** 文と部品を合わせた、部品の状態 */
+  parts: Parts;
 }
 
-/** 文と部品の両方で時間を決めたときは、後から触ったほうが勝つ。
+/** 文の言葉を、部品の値にする */
+function applyWords(parts: Parts, words: ReadWord[]): Parts {
+  let next = parts;
+  for (const { start } of words) {
+    if (start !== undefined) next = { ...next, clock: { on: true, start, end: null } };
+  }
+  for (const { start, minutes } of words) {
+    if (minutes === undefined) continue;
+    const isBackward = start !== undefined && minutes <= 0;
+    next = isBackward
+      ? { ...next, clock: { on: true, start, end: start + minutes } }
+      : setMinutes(next, minutes);
+  }
+  return next;
+}
+
+/** 文と部品の両方で決めたときは、後から触ったほうが勝つ。
  *  部品を触ると文の中の言葉を消すので、言葉があれば、それが後に書いたもの */
 export function readDraft(draft: Draft): DraftReading {
-  const { name, word } = readText(draft.text, draft.keepAsName);
-  if (word) return { name, word, minutes: word.minutes, estimated: false, error: null };
-  return { name, word, ...readTime(draft.time) };
+  const { name, words } = readText(draft.text, draft.keepAsName);
+  const { time, clock, repeat } = draft;
+  const parts = applyWords({ time, clock, repeat }, words);
+  return { name, words, parts, ...readParts(parts) };
 }
 
-export function isDirty(draft: Draft): boolean {
-  return draft.text !== '' || draft.time.minutes !== null || draft.time.field !== null;
+export function isDirty({ text, time, clock, repeat }: Draft): boolean {
+  return (
+    text !== '' ||
+    time.minutes !== null ||
+    time.field !== null ||
+    clock.start !== null ||
+    repeat.weekdays.length > 0
+  );
 }
 
 /** 部品を閉じるとき。文を消してあれば、見えない値が次の項目に付かないよう、部品の値も忘れる */
@@ -73,45 +61,62 @@ export function closeDraft(draft: Draft): Draft {
 export function typeDraftText(draft: Draft, text: string): Draft {
   const normalized = normalize(text);
   const keepAsName = draft.keepAsName.filter((word) => normalized.includes(word));
-  const time = readText(text, keepAsName).word ? { ...draft.time, field: null } : draft.time;
-  return { text, keepAsName, time };
+  const { words } = readText(text, keepAsName);
+  const next = { ...draft, text, keepAsName };
+  // 後から文に書いたので、部品に残っていた使えない値は忘れる
+  if (words.some((word) => word.minutes !== undefined)) next.time = { ...next.time, field: null };
+  if (words.length) next.clock = { ...next.clock, end: null };
+  return next;
 }
 
-/** 文の中の時間の言葉を消し、その値を部品に移す */
-function moveWordToTime(draft: Draft): Draft {
-  const { word } = readDraft(draft);
-  if (!word) return draft;
-  const text = (draft.text.slice(0, word.start) + draft.text.slice(word.end))
-    .replace(/\s{2,}/g, ' ')
-    .trimEnd();
-  return { ...draft, text, time: { minutes: word.minutes, field: null } };
+/** 触った部品。end（おわり）は、時刻と時間の両方を決める */
+export type PartKind = 'time' | 'clock' | 'end' | 'repeat';
+
+const isTaken = (word: ReadWord, kind: PartKind) =>
+  kind === 'end' ||
+  (kind === 'time' && word.minutes !== undefined) ||
+  (kind === 'clock' && word.start !== undefined);
+
+/** 部品を触る。文の中の同じ種類の言葉を消し、その値を部品に移してから変える */
+export function touchParts(draft: Draft, kind: PartKind, change: (parts: Parts) => Parts): Draft {
+  const { words } = readDraft(draft);
+  const taken = words.filter((word) => isTaken(word, kind));
+  const { time, clock, repeat } = draft;
+  const parts = change(applyWords({ time, clock, repeat }, taken));
+  if (!taken.length) return { ...draft, ...parts };
+  let { text } = draft;
+  for (const { from, to } of taken.reverse()) text = text.slice(0, from) + text.slice(to);
+  text = text.replace(/\s{2,}/g, ' ').trimEnd();
+
+  // 消した言葉の代わりに、名前だった言葉（「読書 40分 20分」の「40分」）を読み始めない
+  const rest = words.filter((word) => !taken.includes(word)).map((word) => word.text);
+  let { keepAsName } = draft;
+  for (;;) {
+    const added = readText(text, keepAsName).words.filter((word) => !rest.includes(word.text));
+    if (!added.length) return { ...draft, ...parts, text, keepAsName };
+    keepAsName = [...keepAsName, ...added.map((word) => normalize(word.text))];
+  }
 }
 
-export function stepDraft(draft: Draft, direction: 1 | -1): Draft {
-  const moved = moveWordToTime(draft);
-  return { ...moved, time: stepTime(moved.time, direction) };
-}
-
-export function typeDraftField(draft: Draft, field: string): Draft {
-  const moved = moveWordToTime(draft);
-  return { ...moved, time: { ...moved.time, field } };
-}
-
-export function leaveDraftField(draft: Draft): Draft {
-  return { ...draft, time: leaveTimeField(draft.time) };
-}
-
-export function keepWordAsName(draft: Draft): Draft {
-  const { word } = readDraft(draft);
-  if (!word) return draft;
+export function keepWordAsName(draft: Draft, word: ReadWord): Draft {
   return { ...draft, keepAsName: [...draft.keepAsName, normalize(word.text)] };
 }
 
 /** 追加できない理由と、間違いのある欄 */
-export function draftError(draft: Draft): { where: 'text' | 'time'; message: string } | null {
-  const reading = readDraft(draft);
-  if (!reading.name) return { where: 'text', message: '名前を書いてください' };
-  if (reading.error) return { where: 'time', message: reading.error };
-  const message = minutesError(reading.minutes);
-  return message ? { where: reading.word ? 'text' : 'time', message } : null;
+export function draftError(
+  draft: Draft,
+): { where: 'text' | 'time' | 'end'; message: string } | null {
+  const { name, words, error, minutes, endError } = readDraft(draft);
+  if (!name) return { where: 'text', message: '名前を書いてください' };
+  if (error) return { where: 'time', message: error };
+  // 「5:00-29:30」は、長さも24時間を超えるが、直すのはおわり
+  const isRange = words.some((word) => word.start !== undefined && word.minutes !== undefined);
+  const message = isRange && endError ? null : minutesError(minutes);
+  if (message) {
+    const isInText = words.some((word) => word.minutes !== undefined);
+    return { where: isInText ? 'text' : 'time', message };
+  }
+  if (!endError) return null;
+  const isInText = words.some((word) => word.start !== undefined);
+  return { where: isInText ? 'text' : 'end', message: endError };
 }

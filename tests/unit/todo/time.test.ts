@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { formatMinutes, minutesError, stepMinutes } from '../../../src/todo/time';
+import { formatClock, formatMinutes, minutesError, stepMinutes } from '../../../src/todo/time';
 
 describe('R1: 時間の表し方', () => {
   test.each([
@@ -12,6 +12,14 @@ describe('R1: 時間の表し方', () => {
   ])('%i分は「%s」と出す', (minutes, text) => {
     expect(formatMinutes(minutes)).toBe(text);
   });
+});
+
+test.each([
+  [0, '0:00'],
+  [545, '9:05'],
+  [1439, '23:59'],
+])('時刻の%i分は「%s」と出す', (time, text) => {
+  expect(formatClock(time)).toBe(text);
 });
 
 describe('R1: 時間の増減の刻み', () => {
