@@ -215,8 +215,11 @@ for (const [when, now, wait, after] of [
     expect(await boxOf(block(page, '洗濯'))).toEqual(box);
     expect(await target.textContent()).toBe(time);
     await expect(page.locator('.date')).toHaveText('6月10日（水）');
+    // 新しい日の案内も、離すまで出さない
+    await expect(page.locator('.new-day')).toHaveCount(0);
     await hold.release();
     await expect(page.locator('.date')).toHaveText(after);
+    await expect(page.locator('.new-day')).toHaveCount(now === NOW ? 0 : 1);
     await expect(target).toHaveText(time ?? '');
     await expect(toast(page)).toContainText('に動かしました');
   });

@@ -54,7 +54,7 @@ const NOW = at(9, 10);
 const EXAMPLE = { A: 15, B: 40, C: 45, D: 120, E: 20 };
 const example = () => chooseAll(withExampleEvents(), EXAMPLE, NOW);
 const drop = (doc: Doc, name: string, now = NOW) =>
-  operate(doc, now, (d) => unchoose(d, [itemNamed(d, name)], nextStamp()));
+  operate(doc, now, (d) => unchoose(d, [itemNamed(d, name)], WEDNESDAY, nextStamp()));
 const resize = (doc: Doc, name: string, minutes: number, now = NOW) =>
   operate(doc, now, (d) => {
     const item = itemNamed(d, name);
@@ -281,7 +281,7 @@ describe('R5: 手で決めた時刻と、3日以上', () => {
     for (const item of second.items) expect(item.today).toBe(itemNamed(first, item.id).today);
     const [done, dropped] = [
       completeNamed(first, '洗濯', at(20)),
-      operate(first, at(20), (d) => unchoose(d, [itemNamed(d, '洗濯')], nextStamp())),
+      operate(first, at(20), (d) => unchoose(d, [itemNamed(d, '洗濯')], WEDNESDAY, nextStamp())),
     ];
     for (const other of [done, dropped])
       for (const merged of [mergeDocs(second, other), mergeDocs(other, second)])
@@ -711,7 +711,7 @@ describe('でたらめに作った組み合わせ', { timeout: 30_000 }, () => {
         if (wish) return act((d) => choose(d, wish, day, stamp), wish);
         break;
       case 3:
-        if (chosen) return act((d) => unchoose(d, [chosen], stamp), chosen);
+        if (chosen) return act((d) => unchoose(d, [chosen], day, stamp), chosen);
         break;
       case 4:
         if (item) return act((d) => writeContent(d, item, { ...item.content, minutes }, stamp));
@@ -865,6 +865,7 @@ describe('でたらめに作った組み合わせ', { timeout: 30_000 }, () => {
             unchoose(
               d,
               advice.map(({ item }) => item),
+              WEDNESDAY,
               nextStamp(),
             ),
           );

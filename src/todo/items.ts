@@ -27,6 +27,7 @@ import type { Span } from './schedule';
  * - 削除は、番号と時刻だけを deleted に残す。項目がその後に変わっていれば、項目が勝つ。
  * - 知らない値は消さない。値を足すだけなら version は上げない。上げるのは、
  *   前の版のアプリに読ませてはいけないときだけ。
+ * - リセットと、新しい日の案内（reset、opened）の決まりは `reset.ts` にある。
  */
 
 export interface ContentInput {
@@ -74,8 +75,10 @@ export interface ByRepeat {
 
 export interface Today {
   at: number;
-  /** 今日だけ外した日 */
+  /** 予定を、今日だけ外した日 */
   skippedOn?: number;
+  /** やりたいことを、自分で今日から外した日。選び直すと消える */
+  droppedOn?: number;
   /** 選んだ、動かした時刻。予定なら、外したのを戻した時刻 */
   placedAt?: number;
   /** 今日やることに選んでいる */
@@ -93,7 +96,7 @@ export interface DayTime {
 }
 
 export interface Chosen {
-  /** 選んだ日 */
+  /** 選んだか、時刻を決めた日 */
   day: number;
   /** 選んだ順。小さいほうから先に置く */
   order: number;
@@ -136,6 +139,20 @@ export interface Lock {
   day?: number;
 }
 
+export interface Reset {
+  at: number;
+  /** 最後にリセットした日。最初のリセットを元に戻したら undefined */
+  day?: number;
+}
+
+/** 日付が変わって初めて開いたときに決めた、その日の案内 */
+export interface Opened {
+  /** 決めた日 */
+  day: number;
+  /** リセットするまで、新しい日の案内を出す */
+  isNew: boolean;
+}
+
 export interface Doc {
   version: 1;
   /** 新しく書いたものから順に並ぶ */
@@ -146,6 +163,8 @@ export interface Doc {
   day?: DayWindow;
   /** 予定の確定 */
   lock?: Lock;
+  reset?: Reset;
+  opened?: Opened;
 }
 
 export const EMPTY_DOC: Doc = { version: 1, items: [], deleted: {} };
@@ -160,11 +179,12 @@ export function newId(): string {
 export const after = (now: number, ...earlier: (number | undefined)[]) =>
   Math.max(now, ...earlier.map((at) => (at ?? -1) + 1));
 
-const sorted = (items: Item[]) =>
+/** 一覧の順に並べる */
+export const sorted = (items: Item[]) =>
   [...items].sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? -1 : 1));
 
 /** 今日やることから外したときに、消える値 */
-const NOT_CHOSEN = { chosen: undefined, manual: undefined, done: undefined };
+export const NOT_CHOSEN = { chosen: undefined, manual: undefined, done: undefined };
 
 /** 今日の分に、くり返しの変更を反映する。変わらなければ、同じ値を返す */
 function followRepeat(today: Today | undefined, byRepeat: ByRepeat | undefined) {
@@ -174,7 +194,7 @@ function followRepeat(today: Today | undefined, byRepeat: ByRepeat | undefined) 
   const isPast = today?.done !== undefined && today.done.day < day;
   if (chosen) {
     if (today?.chosen && !isPast) return today;
-    const placed = { skippedOn: undefined, chosen, placedAt: chosen.order };
+    const placed = { skippedOn: undefined, droppedOn: undefined, chosen, placedAt: chosen.order };
     return { ...today, ...NOT_CHOSEN, ...placed, at };
   }
   const isOut = isDropped && today?.chosen?.auto && !today.done;
@@ -216,7 +236,7 @@ const placedAt = (item: Item) =>
 export const placeAfterAll = (doc: Doc, now: number) => after(now, ...doc.items.map(placedAt));
 
 /** その曜日に、自動で選ばれるか */
-const isPickedOn = ({ start, repeat }: ContentInput, day: number) =>
+export const isPickedOn = ({ start, repeat }: ContentInput, day: number) =>
   start === undefined && (repeat?.includes(weekdayOf(day)) ?? false);
 
 /** 項目を書く。`day` を渡すと、その日の曜日にくり返すやりたいことは、選ばれる */
@@ -348,17 +368,30 @@ export function bringBack(doc: Doc, item: Item, now: number): Doc {
 export function choose(doc: Doc, item: Item, day: number, now: number): Doc {
   const placed = placeAfterAll(doc, now);
   const chosen = { day, order: placed };
-  const change = { ...NOT_CHOSEN, skippedOn: undefined, chosen, placedAt: placed };
-  return changeToday(doc, item, change, now);
+  const cleared = { ...NOT_CHOSEN, skippedOn: undefined, droppedOn: undefined };
+  return changeToday(doc, item, { ...cleared, chosen, placedAt: placed }, now);
 }
 
-/** 今日やることから外す */
-export const unchoose = (doc: Doc, items: Item[], now: number): Doc =>
-  items.reduce((current, item) => changeToday(current, item, NOT_CHOSEN, now), doc);
+/** 自分で、今日やることから外す */
+export const unchoose = (doc: Doc, items: Item[], day: number, now: number): Doc =>
+  items.reduce(
+    (current, item) => changeToday(current, item, { ...NOT_CHOSEN, droppedOn: day }, now),
+    doc,
+  );
 
-/** 始まりを手で決める */
-export const setStart = (doc: Doc, item: Item, day: number, start: number, now: number): Doc =>
-  changeToday(doc, item, { manual: { day, start }, placedAt: placeAfterAll(doc, now) }, now);
+/** 始まりを手で決める。選んだのが前の日でも、その日の分として選んだことになる */
+export function setStart(doc: Doc, item: Item, day: number, start: number, now: number): Doc {
+  const placed = placeAfterAll(doc, now);
+  const changeStart = (current: Item, at: number): Item => {
+    const today = todayOf(current);
+    const chosen = today?.chosen && { ...today.chosen, day };
+    return {
+      ...current,
+      today: { ...today, chosen, manual: { day, start }, placedAt: placed, at },
+    };
+  };
+  return changeItem(doc, item, changeStart, now);
+}
 
 /** 手で決めた始まりを、自動に戻す */
 export const clearStart = (doc: Doc, item: Item, now: number): Doc =>
@@ -508,6 +541,13 @@ function newerSlot(a: Slot | undefined, b: Slot | undefined): Slot | undefined {
   return newer(a, b);
 }
 
+/** 新しい日のものを選ぶ。同じ日なら、どちらかで案内を出すと決めていれば、出す */
+function mergeOpened(a: Opened | undefined, b: Opened | undefined): Opened | undefined {
+  if (!a || !b) return a ?? b;
+  if (a.day !== b.day) return a.day > b.day ? a : b;
+  return { ...a, ...b, isNew: a.isNew || b.isNew };
+}
+
 function mergeItem(a: Item, b: Item): Item {
   const merged: Item = {
     ...a,
@@ -538,6 +578,8 @@ export function mergeDocs(a: Doc, b: Doc): Doc {
     deleted,
     day: newer(a.day, b.day),
     lock: newer(a.lock, b.lock),
+    reset: newer(a.reset, b.reset),
+    opened: mergeOpened(a.opened, b.opened),
   };
 }
 
@@ -586,6 +628,7 @@ const isToday = (value: unknown): value is Today =>
   isRecord(value) &&
   isNumber(value.at) &&
   isMissingOrNumber(value.skippedOn) &&
+  isMissingOrNumber(value.droppedOn) &&
   isMissingOrNumber(value.placedAt) &&
   (value.chosen === undefined || isChosen(value.chosen)) &&
   isMissingOrDayTime(value.manual) &&
@@ -606,8 +649,12 @@ const isDayWindow = (value: unknown): value is DayWindow =>
   isNumber(value.end) &&
   value.start < value.end;
 
-const isLock = (value: unknown): value is Lock =>
+/** 確定と、リセット */
+const isLockOrReset = (value: unknown): value is Lock | Reset =>
   isRecord(value) && isNumber(value.at) && isMissingOrNumber(value.day);
+
+const isOpened = (value: unknown): value is Opened =>
+  isRecord(value) && isNumber(value.day) && typeof value.isNew === 'boolean';
 
 const isItem = (value: unknown): value is Item =>
   isRecord(value) &&
@@ -634,6 +681,8 @@ export function parseDoc(text: string): Doc | null {
     isRecord(value.deleted) &&
     Object.values(value.deleted).every(isNumber) &&
     (value.day === undefined || isDayWindow(value.day)) &&
-    (value.lock === undefined || isLock(value.lock));
+    (value.lock === undefined || isLockOrReset(value.lock)) &&
+    (value.reset === undefined || isLockOrReset(value.reset)) &&
+    (value.opened === undefined || isOpened(value.opened));
   return readable ? (value as unknown as Doc) : null;
 }

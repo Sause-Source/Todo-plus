@@ -120,13 +120,13 @@ describe('R4: 選ぶ', () => {
     expect(setItem).not.toHaveBeenCalled();
   });
 
-  test('選んだものがあっても、リセットや共有など、まだ動かない部品を置かない', async () => {
+  test('選んだものがあっても、共有など、まだ動かない部品を置かない', async () => {
     const { user } = renderApp();
     await write(user, '洗濯 11時間', '読書 3h');
     await user.click(pick('洗濯'));
     await user.click(pick('読書'));
     await user.type(textField(), '洗濯');
-    expect(screen.queryByText(/今日をリセット|新しい日|ログイン|共有/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/新しい日|ログイン|共有/)).not.toBeInTheDocument();
   });
 });
 

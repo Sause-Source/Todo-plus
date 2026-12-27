@@ -40,7 +40,7 @@ const NOW = at(9, 10);
 const EXAMPLE = { A: 15, B: 40, C: 45, D: 120, E: 20 };
 const example = () => chooseAll(withExampleEvents(), EXAMPLE, NOW);
 const drop = (doc: Doc, name: string, now: number) =>
-  operate(doc, now, (d) => unchoose(d, [itemNamed(d, name)], nextStamp()));
+  operate(doc, now, (d) => unchoose(d, [itemNamed(d, name)], WEDNESDAY, nextStamp()));
 const plan = (doc: Doc, now = NOW, day = WEDNESDAY) => makePlan(doc, day, now);
 const verdict = (doc: Doc, now = NOW) => plan(doc, now).verdict;
 const total = ({ free }: Plan) => free.reduce((sum, { start, end }) => sum + end - start, 0);
@@ -387,7 +387,7 @@ describe('でたらめに作った組み合わせ', () => {
             ? choose(current, random.pick(wishes), day, nextStamp())
             : write(current, name, minutes);
         case 4:
-          return item ? unchoose(current, [item], nextStamp()) : current;
+          return item ? unchoose(current, [item], day, nextStamp()) : current;
         case 5:
           return item
             ? writeContent(current, item, { ...item.content, minutes }, nextStamp())
@@ -464,6 +464,7 @@ describe('でたらめに作った組み合わせ', () => {
             unchoose(
               d,
               verdict.advice.map(({ item }) => item),
+              WEDNESDAY,
               nextStamp(),
             ),
           );

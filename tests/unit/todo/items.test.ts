@@ -259,7 +259,7 @@ describe('R4: 今日やることに選ぶ、外す', () => {
     expect(names(doc)).toEqual(['読書', '洗濯']);
     expect(chosen(doc)).toEqual(['洗濯']);
     expect(itemOf(doc, 'a').today?.chosen?.day).toBe(MONDAY);
-    const dropped = unchoose(doc, [itemOf(doc, 'a')], 400);
+    const dropped = unchoose(doc, [itemOf(doc, 'a')], MONDAY, 400);
     expect(names(dropped)).toEqual(['読書', '洗濯']);
     expect(chosen(dropped)).toEqual([]);
   });

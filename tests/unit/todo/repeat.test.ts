@@ -61,7 +61,7 @@ const edit = (doc: Doc, name: string, changes: ContentInput[], day = WEDNESDAY, 
   );
 };
 const drop = (doc: Doc, name: string, day = WEDNESDAY) =>
-  operate(doc, NOW, (d) => unchoose(d, [itemNamed(d, name)], nextStamp()), day);
+  operate(doc, NOW, (d) => unchoose(d, [itemNamed(d, name)], day, nextStamp()), day);
 const chosen = (doc: Doc, day = WEDNESDAY) =>
   tasksOf(doc.items, day)
     .sort((a, b) => a.today.chosen.order - b.today.chosen.order)

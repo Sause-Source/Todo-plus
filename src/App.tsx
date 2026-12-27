@@ -53,14 +53,18 @@ import {
   restoreSlots,
   settle,
 } from './todo/plan';
+import { canReset, isNewDay, repeatCount, resetDay, startDay, undoReset } from './todo/reset';
 import { fitIn, nearestStart, type Span } from './todo/schedule';
 import { formatClock } from './todo/time';
 import { AddForm } from './ui/AddForm';
+import { BeforeDraw } from './ui/BeforeDraw';
 import { EditDialog, type EditResult } from './ui/EditDialog';
 import { createClock, minuteOn, useShownDay } from './ui/clock';
 import { chooseSwitchId, deleteButtonId, ItemList, listOrder, nameButtonId } from './ui/ItemList';
 import { LOCK_BUTTON_ID, LockBar } from './ui/LockBar';
+import { NewDay } from './ui/NewDay';
 import { PROBLEM_TEXT, ProblemNotice } from './ui/ProblemNotice';
+import { RESET_BUTTON_ID, ResetButton } from './ui/ResetButton';
 import { StartDialog } from './ui/StartDialog';
 import { blockButtonId, doneButtonId, skipButtonId, timeButtonId } from './ui/TimeBlock';
 import { Timetable } from './ui/Timetable';
@@ -156,6 +160,7 @@ export function App({ store }: { store: Store }) {
   const day = useShownDay(clock, busy);
   const [view, setView] = useState<View>('list');
   const [scrolls, setScrolls] = useState<Partial<Record<View, { top: number; day: number }>>>({});
+  const [resets, setResets] = useState(0);
   const hasKeyboard = useSyncExternalStore(watchVisibleArea, isKeyboardShown);
 
   const topRef = useRef<HTMLDivElement>(null);
@@ -171,11 +176,34 @@ export function App({ store }: { store: Store }) {
     [held, doc, day],
   );
 
-  // 日付が変わったときと、別のタブの変更が届いたときに、置き直す
+  // 日付が変わったときと、別のタブの変更が届いたときに、案内を出すかを決めて、置き直す
   useLayoutEffect(() => {
-    const update = (current: Doc) => settle(current, day, minuteOn(clock, day), Date.now());
+    // 何も書いていなければ、開いただけでは保存しない
+    if (!latest.items.length) return;
+    const update = (current: Doc) =>
+      settle(startDay(current, day, Date.now()), day, minuteOn(clock, day), Date.now());
     if (update(latest) !== latest) store.change(update);
   }, [store, clock, latest, day]);
+
+  // 案内を出すかは、描くときにも決める。上で保存してから描くと、出したまま次の日になったときに、
+  // 案内が一度消えて、フォーカスと一覧の位置が変わる
+  const isNew = useMemo(() => isNewDay(startDay(doc, day, 0), day), [doc, day]);
+
+  // 案内が出る、消えるときに、一覧の見ている行を動かさない。一番上を見ているときは、一番上のまま。
+  // 「今日やること」では、時間割が自分で位置を保つ
+  const newDayRef = useRef<HTMLElement>(null);
+  /** 描き直す直前の、案内の高さと、一覧の位置 */
+  const beforeDraw = useRef<{ height: number; scrollTop: number }>(null);
+  const listScroller = () =>
+    isPhone ? (view === 'list' ? document.documentElement : null) : mainRef.current;
+  const newDayHeight = () => newDayRef.current?.offsetHeight ?? 0;
+  useLayoutEffect(() => {
+    const [before, scroller] = [beforeDraw.current, listScroller()];
+    if (before && scroller && before.scrollTop > 0)
+      scroller.scrollTop = before.scrollTop + newDayHeight() - before.height;
+    // 案内が出た、消えたときだけ比べる
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isNew]);
 
   // 光るのは1回だけ。印を残すと、画面を切り替えて作り直したときに、また光る
   useEffect(() => {
@@ -202,9 +230,14 @@ export function App({ store }: { store: Store }) {
   const keepView = useCallback(() => {
     const main = mainRef.current;
     if (!main) return;
-    const edge = isPhone
-      ? (topRef.current?.getBoundingClientRect().bottom ?? 0)
-      : main.getBoundingClientRect().top;
+    const edgeOf = () =>
+      isPhone
+        ? (topRef.current?.getBoundingClientRect().bottom ?? 0)
+        : main.getBoundingClientRect().top;
+    const scroller = isPhone ? document.documentElement : main;
+    const edge = edgeOf();
+    // 一番上を見ていたら、案内が出ても、一番上の行を隠さない
+    const isAtTop = scroller.scrollTop === 0;
     const seen = [...main.querySelectorAll<HTMLElement>('[data-id]')]
       .map((row) => ({ id: row.dataset.id, rect: row.getBoundingClientRect() }))
       .filter(({ rect }) => rect.bottom > edge);
@@ -213,7 +246,7 @@ export function App({ store }: { store: Store }) {
         const row = main.querySelector(`[data-id="${id}"]`);
         if (!row) continue;
         const moved = row.getBoundingClientRect().top - rect.top;
-        (isPhone ? document.documentElement : main).scrollTop += moved;
+        scroller.scrollTop += moved - (isAtTop ? edgeOf() - edge : 0);
         return;
       }
     };
@@ -281,12 +314,12 @@ export function App({ store }: { store: Store }) {
     clock.refresh();
     return clock.getDay();
   };
-  /** 内容を変え、選んだものを置き直す */
+  /** 内容を変え、選んだものを置き直す。先に、新しい日の案内を出すかを決めておく */
   const operate = (update: (doc: Doc) => Doc, on = dayOfOperation()): Change => {
     let before = latest;
     store.change((current) => {
-      before = current;
-      return arrange(update(current), on, minuteOn(clock, on), Date.now());
+      before = startDay(current, on, Date.now());
+      return arrange(update(before), on, minuteOn(clock, on), Date.now());
     });
     setNewItemId(null);
     return { before, after: store.getState().doc };
@@ -375,7 +408,9 @@ export function App({ store }: { store: Store }) {
     const isManual = plannedNow(item, on)?.isManual;
     const change = operate(
       (current) =>
-        isChosen ? unchoose(current, [item], Date.now()) : choose(current, item, on, Date.now()),
+        isChosen
+          ? unchoose(current, [item], on, Date.now())
+          : choose(current, item, on, Date.now()),
       on,
     );
     if (isManual) {
@@ -422,7 +457,7 @@ export function App({ store }: { store: Store }) {
           (doc, item) =>
             isEvent(item)
               ? skipToday(doc, item, on, Date.now())
-              : unchoose(doc, [item], Date.now()),
+              : unchoose(doc, [item], on, Date.now()),
           current,
         ),
       on,
@@ -528,6 +563,37 @@ export function App({ store }: { store: Store }) {
       focusIds: [LOCK_BUTTON_ID],
     });
     afterRender.current = () => focusFirst([LOCK_BUTTON_ID, UNDO_BUTTON_ID]);
+  };
+
+  /** 確認なしで、すぐに片付ける。スマホでは、選び始められるように「やりたいこと」の一番上に戻る */
+  const reset = () => {
+    const on = dayOfOperation();
+    keepView();
+    const restoreView = afterRender.current;
+    const change = operate((current) => resetDay(current, on, Date.now()), on);
+    const { before, after } = change;
+    const left = new Set(after.items.map(({ id }) => id));
+    const cleared = before.items.filter((item) => !isEvent(item) && !left.has(item.id)).length;
+    // 押す前に、案内と `title` に出していた数と同じ
+    const count = repeatCount(before, on);
+    showResult({
+      change,
+      text: [
+        'リセットしました',
+        ...(cleared ? [`完了した${cleared}件を片付けました`] : []),
+        ...(count ? [`くり返す${count}件を選んであります`] : []),
+      ].join('。'),
+      undo: (current) => undoReset(current, before, after),
+      focusIds: [RESET_BUTTON_ID],
+    });
+    setResets((times) => times + 1);
+    setScrolls({});
+    setView('list');
+    afterRender.current = () => {
+      if (isPhone) document.documentElement.scrollTop = 0;
+      else restoreView?.();
+      focusById(UNDO_BUTTON_ID);
+    };
   };
 
   /** 確定しているので、動かさなかった */
@@ -756,6 +822,7 @@ export function App({ store }: { store: Store }) {
   const doneCount = tasks.filter(({ today }) => today.done).length;
   const liveCount = tasks.length - doneCount;
   const isLocked = isLockedOn(doc, day);
+  const resetCount = repeatCount(doc, day);
   const showsList = !isPhone || view === 'list';
   const lastSeen = scrolls.today;
   const timetable = (!isPhone || view === 'today') && (
@@ -773,6 +840,7 @@ export function App({ store }: { store: Store }) {
       topRef={topRef}
       bottomRef={barRef}
       initialScroll={isPhone && lastSeen?.day === day ? lastSeen.top : undefined}
+      resets={resets}
       onEdit={edit}
       onDrop={(item) => drop([item], skipButtonId(item.id))}
       onDone={switchDone}
@@ -820,13 +888,35 @@ export function App({ store }: { store: Store }) {
 
   return (
     <div className="app">
+      <BeforeDraw
+        onMeasure={() => {
+          beforeDraw.current = {
+            height: newDayHeight(),
+            scrollTop: listScroller()?.scrollTop ?? 0,
+          };
+        }}
+      />
       <div className="top" ref={topRef}>
         <header>
           <img className="logo" src={logoUrl} alt="" />
           <h1>Todo+</h1>
           <span className="date">{formatDay(day)}</span>
           {!isPhone && notice}
+          {!isNew && canReset(doc, day) && (
+            <ResetButton count={resetCount} hasIcon={!isPhone} onReset={reset} />
+          )}
         </header>
+        {isNew && (
+          <NewDay
+            ref={newDayRef}
+            clock={clock}
+            day={day}
+            planAt={planAt}
+            count={resetCount}
+            isWriting={draft.text !== ''}
+            onReset={reset}
+          />
+        )}
         {showsList && (
           <div className="write">
             <AddForm

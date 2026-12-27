@@ -173,6 +173,49 @@ test('判定の高さが変わっても、時間割で見ている時刻は同�
   expect((await boxOf(line)).y).toBeCloseTo(before, 0);
 });
 
+test('時間割の一番下を見ていて、スクロールの知らせが届く前に描き直しても、見ている時刻がずれない', async ({
+  page,
+}) => {
+  await openWithEvents(page, [
+    { name: '打ち合わせ', start: at(8, 40), minutes: 75, repeat: EVERY_DAY },
+    { name: '昼食', start: at(12), minutes: 60, repeat: EVERY_DAY },
+    { name: '荷物の受け取り', start: at(17), minutes: 240 },
+  ]);
+  await write(page, '大そうじ 13時間', '映画 12時間');
+  await showView(page, '今日やること');
+  /** 一番下まで動かした後の、時間割の位置 */
+  const scrolled = (toEnd = false) =>
+    page.evaluate(
+      ([phone, toEnd]) => {
+        const scroller = phone ? document.documentElement : document.querySelector('.today');
+        if (scroller && toEnd) scroller.scrollTop = scroller.scrollHeight;
+        return Math.round(scroller?.scrollTop ?? NaN);
+      },
+      [isPhone(page), toEnd] as const,
+    );
+  const start = await scrolled(true);
+  expect(start).toBeGreaterThan(100);
+  // まれにしか起きない順番を、いつも起こす
+  await page.evaluate(() =>
+    window.addEventListener('scroll', (event) => event.stopImmediatePropagation(), true),
+  );
+  const line = blocks(page).filter({ hasText: '荷物の受け取り' });
+  const before = (await boxOf(line)).y;
+  const other = await page.context().newPage();
+  await other.goto('/');
+  for (const [name, text] of [
+    ['大そうじ', '大そうじ13時間・外すと収まります'],
+    ['映画', '入らない2件'],
+    ['大そうじ', '映画12時間・外すと収まります'],
+    ['映画', 'まだ何も選んでいません'],
+  ] as const) {
+    await pick(other, name).click();
+    await expect(verdict(page)).toContainText(text);
+    expect((await boxOf(line)).y, `${name}、${text}`).toBeCloseTo(before, 0);
+  }
+  expect(await scrolled()).toBe(start);
+});
+
 test('PC で選ぶと、時間割のその項目が見える所まで動く。見えていれば動かない', async ({ page }) => {
   test.skip(isPhone(page), 'スマホでは、一覧と時間割を同時に出さない');
   await openWithEvents(page, DAY);

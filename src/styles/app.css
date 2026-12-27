@@ -489,6 +489,42 @@ h1 {
   white-space: nowrap;
 }
 
+.reset {
+  gap: var(--space-xs);
+  margin-left: auto;
+}
+
+/* 新しい日の案内 */
+.new-day {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: var(--space-xs) var(--gutter);
+  border-block: 1px solid var(--line);
+  background: var(--bg-2);
+  font-size: var(--size-sub);
+  line-height: 18px;
+}
+
+/* 一番長い文を見えない文字で重ねて、数が変わっても高さを変えない */
+.new-day p {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  word-break: auto-phrase;
+}
+
+.new-day p::before {
+  visibility: hidden;
+  content: attr(data-longest);
+}
+
+.new-day p::before,
+.new-day p > span {
+  grid-area: 1 / 1;
+  align-self: center;
+}
+
 .problem {
   display: flex;
   align-items: center;
@@ -1454,6 +1490,14 @@ nav [aria-current] {
     scroll-margin: 140px 0 calc(140px + var(--nav));
   }
 
+  .app:has(.new-day) .row button {
+    scroll-margin-top: 210px;
+  }
+
+  .reset {
+    padding: 0 var(--space-xs);
+  }
+
   /* 判定と知らせが一番高くなったときでも、最後の行が見える所まで動かせる */
   .list {
     padding-bottom: calc(210px + var(--nav));
@@ -1491,7 +1535,7 @@ nav [aria-current] {
   /* 上の帯の下に、左は書く欄と一覧、右は時間割。別々にスクロールする */
   .app {
     display: grid;
-    grid-template-rows: auto auto minmax(0, 1fr);
+    grid-template-rows: auto auto auto minmax(0, 1fr);
     grid-template-columns: minmax(0, 1fr) clamp(360px, 44vw - 60px, 760px);
     height: 100dvh;
   }
@@ -1504,20 +1548,25 @@ nav [aria-current] {
     grid-column: 1 / -1;
   }
 
+  .new-day {
+    grid-area: 2 / 1 / auto / -1;
+    border-top: 0;
+  }
+
   .write {
     z-index: var(--layer-top);
-    grid-area: 2 / 1;
+    grid-area: 3 / 1;
     background: var(--bg);
   }
 
   .list {
-    grid-area: 3 / 1;
+    grid-area: 4 / 1;
   }
 
   /* 判定と確定の行は動かさず、時間割だけをスクロールする */
   .right {
     display: grid;
-    grid-area: 2 / 2 / 4 / 3;
+    grid-area: 3 / 2 / 5 / 3;
     grid-template-rows: auto auto minmax(0, 1fr);
     min-height: 0;
     border-left: 1px solid var(--line);

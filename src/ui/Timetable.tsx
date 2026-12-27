@@ -12,6 +12,7 @@ import type { Task } from '../todo/items';
 import type { Plan } from '../todo/plan';
 import { arrangeColumns, type Span } from '../todo/schedule';
 import { formatClock } from '../todo/time';
+import { BeforeDraw } from './BeforeDraw';
 import { type Clock, useMinute } from './clock';
 import { DayRange } from './DayRange';
 import { gapLabels } from './gaps';
@@ -48,6 +49,7 @@ interface Drawn {
   viewTop: number;
   now: number;
   day: number;
+  resets: number;
 }
 
 interface TimetableProps extends BlockActions {
@@ -69,6 +71,8 @@ interface TimetableProps extends BlockActions {
   bottomRef: RefObject<HTMLElement | null>;
   /** 前に見ていた位置。なければ、いまの線が見える所を出す */
   initialScroll: number | undefined;
+  /** リセットした回数。変わったら、いまの線が見える所を出す */
+  resets: number;
   onUsable: (usable: Span) => void;
   onDragStart: () => void;
   /** 引き終えた。取り消したか、元と同じ時刻なら null */
@@ -79,7 +83,8 @@ interface TimetableProps extends BlockActions {
 
 export function Timetable(props: TimetableProps) {
   const { clock, day, busy, planAt, reveal, newId, isPhone, topRef, bottomRef } = props;
-  const { heldNow, isLocked, initialScroll, onUsable, onDragStart, onDragEnd, onRefuse } = props;
+  const { heldNow, isLocked, initialScroll, resets, onUsable, onDragStart, onDragEnd, onRefuse } =
+    props;
   const { onEdit, onDrop, onDone, onTime, onNudge } = props;
   const lineNow = useMinute(clock, day);
   const now = heldNow ?? lineNow;
@@ -88,8 +93,8 @@ export function Timetable(props: TimetableProps) {
   const rootRef = useRef<HTMLElement>(null);
   const timelineRef = useRef<HTMLDivElement>(null);
   const drawn = useRef<Drawn>(null);
-  /** 最後に見ていた位置。時間割が短くなると、描いた時点でブラウザがスクロールを詰めてしまう */
-  const lastScroll = useRef(0);
+  /** 描き直す直前に見ていた位置。測って描き直すときは、最初に描く前のまま */
+  const scrollBefore = useRef<number>(null);
   const lastReveal = useRef(reveal);
   const [measured, setMeasured] = useState<Measured>({ width: 0, lines: {}, heights: {} });
   /** 測った値で描いてあるか。違えば、すぐに描き直すので、スクロールの位置はまだ決めない */
@@ -181,7 +186,9 @@ export function Timetable(props: TimetableProps) {
     const top = timeline.getBoundingClientRect().top + scroller.scrollTop;
     timeline.classList.add('settled');
     const before = drawn.current;
-    drawn.current = { scale, top, viewTop, now, day };
+    const scrolled = scrollBefore.current ?? scroller.scrollTop;
+    scrollBefore.current = null;
+    drawn.current = { scale, top, viewTop, now, day, resets };
     const revealed = lastReveal.current === reveal ? null : reveal;
     lastReveal.current = reveal;
 
@@ -189,23 +196,19 @@ export function Timetable(props: TimetableProps) {
       const y = top + scale.y(now) - viewTop;
       scroller.scrollTop = y < window.innerHeight * 0.4 ? 0 : y - 90;
     };
-    if (!before || before.day !== day) {
+    if (!before || before.day !== day || before.resets !== resets) {
       if (!before && initialScroll !== undefined) scroller.scrollTop = initialScroll;
       else showNow();
       return;
     }
 
     /** いまの線が、見えている範囲にあるか */
-    const seesNow = (at: Drawn) => {
-      const y = at.top + at.scale.y(at.now) - scroller.scrollTop;
+    const seesNow = (at: Drawn, scrollTop: number) => {
+      const y = at.top + at.scale.y(at.now) - scrollTop;
       return y >= viewTop + 4 && y <= viewBottom - 12;
     };
-    const sawNow = seesNow(before);
+    const sawNow = seesNow(before, scrolled);
     // 一番上に見えていた時刻を、同じ高さに残す。上の判定の高さが変わった分も打ち消す
-    const isAtEnd = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1;
-    const scrolled = isAtEnd
-      ? Math.max(scroller.scrollTop, lastScroll.current)
-      : scroller.scrollTop;
     const seen = before.viewTop + scrolled - before.top;
     if (seen > 0 && seen < before.scale.height) {
       const moved = top + scale.y(before.scale.time(seen)) - (before.viewTop + scroller.scrollTop);
@@ -219,17 +222,9 @@ export function Timetable(props: TimetableProps) {
       if (above < 0) scroller.scrollTop += above;
       else if (below > 0) scroller.scrollTop += Math.min(below, above);
     }
-    if (before.now !== now && sawNow && !busy && !seesNow(drawn.current)) showNow();
+    if (before.now !== now && sawNow && !busy && !seesNow(drawn.current, scroller.scrollTop))
+      showNow();
   });
-
-  useEffect(() => {
-    const target = isPhone ? window : rootRef.current;
-    const keep = () => {
-      lastScroll.current = (isPhone ? document.documentElement : rootRef.current)?.scrollTop ?? 0;
-    };
-    target?.addEventListener('scroll', keep, { passive: true });
-    return () => target?.removeEventListener('scroll', keep);
-  }, [isPhone]);
 
   const hours: number[] = [];
   for (let time = from; time <= to; time += HOUR) hours.push(time);
@@ -247,6 +242,12 @@ export function Timetable(props: TimetableProps) {
   const Root = isPhone ? 'main' : 'section';
   return (
     <Root className="today" aria-label="今日やること" ref={rootRef}>
+      <BeforeDraw
+        onMeasure={() => {
+          const scroller = isPhone ? document.documentElement : rootRef.current;
+          scrollBefore.current ??= scroller?.scrollTop ?? null;
+        }}
+      />
       <DayRange day={usable} onChange={onUsable} />
       <div className="timeline" ref={timelineRef} style={{ height: scale.height }}>
         <div aria-hidden="true">

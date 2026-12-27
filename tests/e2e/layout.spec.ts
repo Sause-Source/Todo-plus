@@ -397,6 +397,60 @@ for (const width of [360, 768, 899, 900, 1024, 1199, 1200, 1440]) {
   });
 }
 
+for (const width of [360, 768, 899, 900, 1024, 1440]) {
+  test(`${width}px: 新しい日の案内とリセットのどの状態でも、はみ出し、欠け、小さい部品、薄い文字がない`, async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize({ width, height: 740 });
+    const check = async (state: string) => {
+      await showView(page, 'やりたいこと');
+      expect(await inspect(page), `${state}、一覧`).toEqual([]);
+      if (width >= 900) return;
+      expect((await rows(page).first().boundingBox())?.y, state).toBeLessThanOrEqual(200);
+      await showView(page, '今日やること');
+      expect(await inspect(page), `${state}、時間割`).toEqual([]);
+      await showView(page, 'やりたいこと');
+    };
+    const goTo = async (now: Date) => {
+      await page.clock.setFixedTime(now);
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    };
+    const primary = () => page.locator('.primary').allTextContents();
+
+    await openWithEvents(
+      page,
+      [
+        { name: '昼食', start: at(12), minutes: 60, repeat: EVERY_DAY },
+        { name: '歯医者', start: at(15), minutes: 60 },
+      ],
+      { plain: 12 },
+    );
+    for (const name of ['項目1', '項目2', '項目4'])
+      await page.getByRole('switch', { name: `今日やる: ${name}`, exact: true }).click();
+    await check('今日をリセット');
+    await goTo(new Date(2026, 11, 30, 8));
+    await expect(page.locator('.new-day')).toBeVisible();
+    await check('新しい日、0件');
+    expect(await primary()).toEqual(['リセット']);
+    for (let i = 0; i < 10; i++) {
+      await textField(page).fill(`${LONG_NAME.slice(0, 38)}${i} 5分 毎日`);
+      if (i === 0) expect(await primary()).toEqual(['追加']);
+      await page.keyboard.press('Enter');
+    }
+    await expect(page.locator('.new-day')).toContainText('くり返す10件');
+    await check('新しい日、10件');
+    await goTo(new Date(2026, 11, 30, 10));
+    await expect(page.locator('.verdict')).toContainText('時間を過ぎています');
+    await check('新しい日と、過ぎたもの');
+    expect(await primary()).toEqual(['いまから並べ直す']);
+    await page.getByRole('button', { name: 'リセット', exact: true }).click();
+    await expect(page.locator('.toast')).toBeVisible();
+    await check('リセットした');
+  });
+}
+
 test('一覧が、PC で12行以上、スマホで7行以上見える。一覧より上は200px以下', async ({ page }) => {
   await openWithItems(page, 50);
   const height = page.viewportSize()?.height ?? 0;
