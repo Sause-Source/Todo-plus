@@ -78,7 +78,13 @@ describe('R3: 時刻を決める', () => {
   test('切ると値を出さず、入れ直すと、前の時刻と曜日に戻る', () => {
     const custom = toggleWeekday(switchRepeat(setStart(event, at(13))), 6);
     const off = switchClock(custom, at(20));
-    expect(readParts(off)).toMatchObject({ start: null, end: null, repeat: null, endError: null });
+    // 曜日は、時刻を切っても残る。くり返すやりたいことになる
+    expect(readParts(off)).toMatchObject({
+      start: null,
+      end: null,
+      repeat: [0, 1, 2, 3, 4, 5],
+      endError: null,
+    });
     expect(readParts(switchClock(off, at(20)))).toMatchObject({
       start: at(13),
       repeat: [0, 1, 2, 3, 4, 5],
@@ -115,8 +121,13 @@ describe('R3: 項目との行き来', () => {
     expect(toInput('洗濯', readParts(partsOf(wish)))).toEqual(wish);
   });
 
+  test.each([[[2, 5]], [[]]])('R2: くり返すやりたいことも同じ。曜日は%j', (repeat) => {
+    const wish = { name: '洗濯', minutes: 40, estimated: false, repeat };
+    expect(toInput('洗濯', readParts(partsOf(wish)))).toEqual(wish);
+  });
+
   test('曜日を1つも選ばなければ、くり返さない予定になる', () => {
     const none = setWeekdays(switchRepeat(event), []);
-    expect(toInput('授業', readParts(none)).repeat).toBeUndefined();
+    expect(toInput('授業', readParts(none))).not.toHaveProperty('repeat');
   });
 });

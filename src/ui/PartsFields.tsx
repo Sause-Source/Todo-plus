@@ -103,8 +103,7 @@ export function PartsFields(props: PartsFieldsProps) {
       {isDaily ? '曜日を選び直す' : '毎日にする'}
     </button>
   );
-  // くり返しは、時刻を決めたときだけ選べる
-  const repeatPart = hasClock && (
+  const repeatPart = (
     <div className="part">
       <span className="part-label" id={`${id}-repeat`}>
         くり返す
@@ -117,6 +116,9 @@ export function PartsFields(props: PartsFieldsProps) {
       {isPhone && allDays}
     </div>
   );
+  const repeatHint = hasClock
+    ? ['この曜日の時間割に入ります', '曜日を選ばないと、今日だけの予定になります']
+    : ['この曜日に、自動で選ばれます', '終わっても一覧に残ります。自動では選ばれません'];
   const weekdays = repeat && (
     <div className="weekdays-part">
       <div className="weekdays-line">
@@ -139,11 +141,7 @@ export function PartsFields(props: PartsFieldsProps) {
         </div>
         {!isPhone && allDays}
       </div>
-      <p className="hint">
-        {repeat.length
-          ? 'この曜日の時間割に入ります'
-          : '曜日を選ばないと、今日だけの予定になります'}
-      </p>
+      <p className="hint">{repeatHint[repeat.length ? 0 : 1]}</p>
     </div>
   );
 

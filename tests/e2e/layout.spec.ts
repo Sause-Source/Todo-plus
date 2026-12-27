@@ -355,6 +355,48 @@ for (const width of [360, 768, 899, 900, 1024, 1440]) {
   });
 }
 
+for (const width of [360, 768, 899, 900, 1024, 1199, 1200, 1440]) {
+  test(`${width}px: くり返しのどの状態でも、はみ出し、欠け、小さい部品、薄い文字がない`, async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize({ width, height: 740 });
+    const check = async (state: string) => {
+      expect(await inspect(page), state).toEqual([]);
+    };
+    const repeatSwitch = page.getByRole('switch', { name: 'くり返す' });
+    await openWithItems(page, 10);
+    await textField(page).fill('洗濯');
+    await check('名前だけ');
+    const { height = 999 } = (await page.locator('.add .panel').boundingBox()) ?? {};
+    if (width >= 900) expect(height).toBeLessThanOrEqual(72);
+    await repeatSwitch.click();
+    await check('毎日');
+    await page.getByRole('button', { name: '曜日を選び直す' }).click();
+    await check('曜日なし');
+    await page.getByRole('switch', { name: '時刻を決める' }).click();
+    await check('予定で曜日なし');
+    await page.getByRole('switch', { name: '時刻を決める' }).click();
+    await page.keyboard.press('Enter');
+    for (const words of ['毎日', '平日', '月火木金土日', '毎週土曜', '水 12:00']) {
+      await textField(page).fill(`${LONG_NAME}${words.length} 20分 ${words}`);
+      await check(`書いている ${words}`);
+      await page.keyboard.press('Enter');
+    }
+    await check('一覧');
+    await textField(page).fill(LONG_NAME);
+    await expect(page.getByRole('list', { name: 'もう書いてあるもの' })).toBeVisible();
+    await check('もう書いてあるもの');
+    await textField(page).fill('');
+    await page.keyboard.press('Escape');
+    await rows(page).nth(1).locator('.row-name').click();
+    await check('直す');
+    await page.getByRole('switch', { name: 'くり返す' }).click();
+    await check('くり返しを切った');
+  });
+}
+
 test('一覧が、PC で12行以上、スマホで7行以上見える。一覧より上は200px以下', async ({ page }) => {
   await openWithItems(page, 50);
   const height = page.viewportSize()?.height ?? 0;

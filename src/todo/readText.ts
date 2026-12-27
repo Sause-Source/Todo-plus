@@ -1,6 +1,8 @@
+import { EVERY_DAY, WEEKDAYS } from './days';
+
 /**
- * 文の中から読み取った言葉。時間なら minutes、時刻なら start、
- * 時刻の範囲なら両方を持つ。範囲のおわりがはじまり以前なら minutes は0以下になり、
+ * 文の中から読み取った言葉。時間なら minutes、時刻なら start、くり返しなら repeat、
+ * 時刻の範囲なら minutes と start の両方を持つ。範囲のおわりがはじまり以前なら minutes は0以下になり、
  * 24時以降（29:59 まで）なら、おわりが日をまたぐ
  */
 export interface ReadWord {
@@ -11,6 +13,8 @@ export interface ReadWord {
   to: number;
   start?: number;
   minutes?: number;
+  /** くり返す曜日。月曜が0で、小さい順 */
+  repeat?: number[];
 }
 
 const HOUR = '(?:時間|じかん|hours?|hrs?|h)';
@@ -25,14 +29,25 @@ const DURATION =
 const NOT_AFTER = '(?<![\\d.,:/第#-])';
 /** 読み終えた言葉の代わりに置く、文には現れない文字 */
 const READ = '\uE000';
-// 言葉の後が、空白、読点、句点、文の終わり、ほかの読み取れる言葉のときだけ読む
-const END = `(?=$|[\\s、。,${READ}]`;
-const BEFORE =
-  `${END}|\\d+(?:\\.\\d+)?\\s*(?:${HOUR}(?:半|はん|\\d{1,2}\\s*${MINUTE})?|${MINUTE})(?:$|\\s)` +
-  '|(?:午前|午後)?\\d{1,2}(?::\\d\\d|時(?:半|\\d{1,2}分)?)(?:から|まで|$|[\\s、。,]))';
-
 const HALF_DAY = '(?:午前|午後)';
 const TILDE = '[-–—−ー~〜]';
+
+const DAY = `[${WEEKDAYS}]`;
+// 「土曜日曜」は、土曜と日曜
+const DAY_END = '(?:曜(?:日(?!曜))?)?';
+/** 「毎日」「平日」「月〜金」「月・水・金」「毎週火曜」「毎日曜」 */
+const REPEAT =
+  '(?:(?<daily>毎日)|(?<workdays>平日)|(?:(?<weekly>毎週)\\s*|(?<every>毎))?' +
+  `(?:(?<firstDay>${DAY})${DAY_END}\\s*${TILDE}\\s*(?<lastDay>${DAY})${DAY_END}` +
+  `|(?<days>${DAY}${DAY_END}(?:[・･]?${DAY}${DAY_END})*)))`;
+
+// 言葉の後が、空白、読点、句点、文の終わり、ほかの読み取れる言葉のときだけ読む
+const END = `$|[\\s、。,${READ}]`;
+const TIME_WORD =
+  `\\d+(?:\\.\\d+)?\\s*(?:${HOUR}(?:半|はん|\\d{1,2}\\s*${MINUTE})?|${MINUTE})(?:$|\\s)` +
+  '|(?:午前|午後)?\\d{1,2}(?::\\d\\d|時(?:半|\\d{1,2}分)?)(?:から|まで|$|[\\s、。,])';
+const REPEAT_WORD = `${REPEAT.replace(/\?<\w+>/g, '?:')}(?:${END}|${TIME_WORD})`;
+const BEFORE = `(?=${END}|${TIME_WORD}|${REPEAT_WORD})`;
 /** 「13:00」「13時」「13時半」「13時20分」。`name` は、範囲の前後で値を分けるため */
 const timeOfDay = (name: string) =>
   `(?:(?<${name}Half>${HALF_DAY})\\s*)?(?<${name}Hour>\\d{1,2})` +
@@ -49,6 +64,9 @@ const RANGES = [find(RANGE), find(SHORT_RANGE)];
 const STARTS = [find(`${timeOfDay('a')}(?:から|\\s*${TILDE})?`)];
 // 「13時20分」の20分は、時間として読まない
 const DURATIONS = [find(`(?<!\\d時)${DURATION}`)];
+// 前は、文の始まり、空白、読点、読み終えた言葉だけ
+const REPEATS = [new RegExp(`(?<=^|[\\s、,${READ}])${REPEAT}(?=${END})`, 'g')];
+const NEXT_REPEAT = new RegExp(`^${REPEAT}`);
 /** はじまりのない「〜19:00」の、数字の前。「スーパー 19:00」の長音は含めない */
 const UNTIL = new RegExp(`(?:[~〜]\\s*|(?:^|[\\s、。,])${TILDE})$`);
 const WHOLE = new RegExp(`^${DURATION}$`);
@@ -85,7 +103,7 @@ function toTimeOfDay(groups: Groups, name: 'a' | 'b', half = groups[`${name}Half
 /** 前とつながっていないか */
 const isApart = (before: string) => /^$| $/.test(before) || before.endsWith(READ);
 
-type Reading = Pick<ReadWord, 'start' | 'minutes'>;
+type Reading = Pick<ReadWord, 'start' | 'minutes' | 'repeat'>;
 
 function readRange(groups: Groups): Reading | null {
   const start = toTimeOfDay(groups, 'a');
@@ -112,6 +130,30 @@ function readDuration(groups: Groups, before: string): Reading | null {
   return { minutes };
 }
 
+function readRepeat(groups: Groups): Reading | null {
+  if (groups.daily) return { repeat: EVERY_DAY };
+  if (groups.workdays) return { repeat: EVERY_DAY.slice(0, 5) };
+  const { firstDay, lastDay, days = '' } = groups;
+  if (firstDay && lastDay) {
+    if (groups.every) return null;
+    const [first, last] = [WEEKDAYS.indexOf(firstDay), WEEKDAYS.indexOf(lastDay)];
+    return first < last ? { repeat: EVERY_DAY.slice(first, last + 1) } : null;
+  }
+  const names = days.replace(new RegExp(`(${DAY})${DAY_END}[・･]?`, 'g'), '$1');
+  const repeat = [...names].map((name) => WEEKDAYS.indexOf(name));
+  // 「月の写真」の月や、「毎火」は、曜日とみなさない
+  if (repeat.length === 1) return days.includes('曜') || groups.weekly ? { repeat } : null;
+  // 「土木」は、曜日の並びではない
+  const isInOrder = repeat.every((day, i) => i === 0 || day > (repeat[i - 1] ?? day));
+  return isInOrder && !groups.every ? { repeat } : null;
+}
+
+/** 文の先頭が、くり返しの言葉の形なのに読めない（「40分土木」の「土木」） */
+function startsWithFalseRepeat(text: string): boolean {
+  const groups = NEXT_REPEAT.exec(text)?.groups;
+  return groups !== undefined && !readRepeat(groups);
+}
+
 function findWords(text: string, keepAsName: string[]): ReadWord[] {
   const words: ReadWord[] = [];
   let left = normalize(text);
@@ -133,6 +175,7 @@ function findWords(text: string, keepAsName: string[]): ReadWord[] {
           cover(from, to, '_');
           continue;
         }
+        if (startsWithFalseRepeat(left.slice(to))) continue;
         const reading = read(match.groups ?? {}, left.slice(0, from));
         if (!reading) {
           // 「18時から30時」のように使えない範囲は、片方の時刻だけを読まず、全部を名前にする
@@ -152,13 +195,13 @@ function findWords(text: string, keepAsName: string[]): ReadWord[] {
     search(STARTS, readStart);
     search(DURATIONS, readDuration);
   }
+  search(REPEATS, readRepeat);
   return words.sort((a, b) => a.from - b.from);
 }
 
-/** 書いた文を、名前と読み取った言葉に分ける。`keepAsName` は、名前に戻した言葉（normalize 済み） */
-export function readText(text: string, keepAsName: string[]): { name: string; words: ReadWord[] } {
-  const words = findWords(text, keepAsName);
-  if (!words.length) return { name: text.replace(/\s+/g, ' ').trim(), words };
+/** 文から、読み取った言葉を除いた名前 */
+function nameWithout(text: string, words: ReadWord[]): string {
+  if (!words.length) return text.replace(/\s+/g, ' ').trim();
   let rest = '';
   let position = 0;
   for (const { from, to } of words) {
@@ -166,7 +209,17 @@ export function readText(text: string, keepAsName: string[]): { name: string; wo
     position = to;
   }
   rest += text.slice(position);
-  return { name: rest.replace(/\s+/g, ' ').replace(/^[ 、。,]+|[ 、。,]+$/g, ''), words };
+  return rest.replace(/\s+/g, ' ').replace(/^[ 、。,]+|[ 、。,]+$/g, '');
+}
+
+/** 書いた文を、名前と読み取った言葉に分ける。`keepAsName` は、名前に戻した言葉（normalize 済み） */
+export function readText(text: string, keepAsName: string[]): { name: string; words: ReadWord[] } {
+  const words = findWords(text, keepAsName);
+  const name = nameWithout(text, words);
+  const others = words.filter(({ repeat }) => !repeat);
+  if (name || others.length === words.length) return { name, words };
+  // 「毎日 30分」の毎日は、名前とみなす
+  return { name: nameWithout(text, others), words: others };
 }
 
 /** 「時間」の欄の文字を分にする。数だけなら分。読めなければ null */

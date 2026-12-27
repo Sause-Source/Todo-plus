@@ -1,6 +1,7 @@
 import {
   after,
   byPlaced,
+  changedAt,
   dayWindow,
   type Doc,
   type Event,
@@ -12,6 +13,7 @@ import {
   spanOf,
   type Task,
   tasksOf,
+  todayOf,
 } from './items';
 import {
   fitIn,
@@ -97,9 +99,18 @@ function place(
   });
 }
 
-/** `changed` にある項目を差し替える */
-const replaceItems = (doc: Doc, changed: Map<Item, Item>): Doc =>
-  changed.size ? { ...doc, items: doc.items.map((item) => changed.get(item) ?? item) } : doc;
+/** 項目の番号ごとの、書き換える値 */
+type Changes = Map<string, Partial<Item>>;
+
+/** `changes` にある値だけを書き換える */
+function changeItems(doc: Doc, changes: Changes): Doc {
+  if (!changes.size) return doc;
+  const items = doc.items.map((item) => {
+    const change = changes.get(item.id);
+    return change ? { ...item, ...change } : item;
+  });
+  return { ...doc, items };
+}
 
 /**
  * 選んだものを置き直す。確定していれば、始まりのないものだけを置く。
@@ -110,7 +121,7 @@ export function arrange(doc: Doc, day: number, now: number, at: number): Doc {
   const events = eventsOn(doc.items, day);
   const live = liveOn(doc.items, day, now);
   const lockAt = doc.lock?.at;
-  const changed = new Map<Item, Item>();
+  const changes: Changes = new Map();
   const placed = place(live, events, dayWindow(doc), now, isLockedOn(doc, day));
   for (const { item, start, isManual } of placed) {
     const { slot, today } = item;
@@ -119,14 +130,12 @@ export function arrange(doc: Doc, day: number, now: number, at: number): Doc {
     const isCurrent = slot?.placedAt === placedAt && slot.day >= day;
     if (isCurrent && slot.start === start && slot.lockAt === lockAt) continue;
     const slotDay = isCurrent ? slot.day : day;
-    const next: Item = {
-      ...item,
+    changes.set(item.id, {
       slot: { at: after(at, slot?.at), placedAt, day: slotDay, start, lockAt },
-    };
-    if (isSpent) next.spent = placedAt;
-    changed.set(item, next);
+      ...(isSpent && { spent: placedAt }),
+    });
   }
-  return replaceItems(doc, changed);
+  return changeItems(doc, changes);
 }
 
 /**
@@ -151,15 +160,15 @@ export function complete(doc: Doc, item: Item, day: number, now: number, at: num
  */
 export function placeAgain(doc: Doc, day: number, now: number, at: number): Doc {
   let placedAt = placeAfterAll(doc, at);
-  const changed = new Map<Item, Item>();
+  const changes: Changes = new Map();
   for (const task of liveOn(doc.items, day, now)) {
     const { item } = task;
     if (task.isManual && isPlaced(task) && spanOfTask(task).end > now) continue;
-    const today = { ...item.today, manual: undefined, placedAt, at: after(at, item.today.at) };
-    changed.set(item, { ...item, today });
+    const today = { ...item.today, manual: undefined, placedAt, at: after(at, changedAt(item)) };
+    changes.set(item.id, { today });
     placedAt++;
   }
-  return moveToFree(replaceItems(doc, changed), day, now, at);
+  return moveToFree(changeItems(doc, changes), day, now, at);
 }
 
 /** 「空きに移す」で、次に移すもの。なければ undefined */
@@ -201,18 +210,17 @@ export function moveToFree(doc: Doc, day: number, now: number, at: number): Doc 
   const isLocked = isLockedOn(doc, day);
   let tasks = liveOn(doc.items, day, now).map((task) => ({ ...task, start: task.start ?? null }));
   let placedAt = placeAfterAll(doc, at);
-  const changed = new Map<Item, Item>();
+  const changes: Changes = new Map();
   for (;;) {
     const next = nextToMove(inspect(tasks, events, usable, now), events, now, isLocked);
-    if (!next) return replaceItems(doc, changed);
+    if (!next) return changeItems(doc, changes);
     const { item } = next;
     const others = tasks.filter((task) => task.item !== item).filter(isPlaced);
     const free = freeSpans(usable, now, [...events.map(spanOf), ...others.map(spanOfTask)]);
     const start = fitIn(free, item.content.minutes);
     tasks = tasks.map((task) => (task.item === item ? { item, start, isManual: false } : task));
-    changed.set(item, {
-      ...item,
-      today: { ...item.today, manual: undefined, placedAt, at: after(at, item.today.at) },
+    changes.set(item.id, {
+      today: { ...item.today, manual: undefined, placedAt, at: after(at, changedAt(item)) },
       slot: { at: after(at, item.slot?.at), placedAt, day, start, lockAt: doc.lock?.at },
     });
     placedAt++;
@@ -226,15 +234,15 @@ export function moveToFree(doc: Doc, day: number, now: number, at: number): Doc 
 export function restoreSlots(doc: Doc, before: Doc, result: Doc, now: number): Doc {
   const slotsIn = ({ items }: Doc) => new Map(items.map((item) => [item.id, item.slot]));
   const [old, moved] = [slotsIn(before), slotsIn(result)];
-  const changed = new Map<Item, Item>();
+  const changes: Changes = new Map();
   for (const item of doc.items) {
     const slot = old.get(item.id);
     const movedAt = moved.get(item.id)?.at;
     if (!slot || slot.at === movedAt || item.slot?.at !== movedAt) continue;
-    if (slot.placedAt !== item.today?.placedAt) continue;
-    changed.set(item, { ...item, slot: { ...slot, at: after(now, movedAt) } });
+    if (slot.placedAt !== todayOf(item)?.placedAt) continue;
+    changes.set(item.id, { slot: { ...slot, at: after(now, movedAt) } });
   }
-  return replaceItems(doc, changed);
+  return changeItems(doc, changes);
 }
 
 /** タスクの状態。複数あてはまれば、先に書いたもの。ふつうは null */

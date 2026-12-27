@@ -18,6 +18,9 @@ import type { Span } from './schedule';
  * - 手で決めた時刻は、次の日に過ぎていれば、もう使わない。使わなくなったこと（spent）は、
  *   今日の分の変更として数えず、別に持つ。日付が変わっただけの書き直しが、ほかの端末の変更に
  *   勝たないようにするため。戻ることはないので、合わせるときは大きいほうを残す。
+ * - くり返しを変えて選ばれた、外れたことは、today に書かず、変えた内容と一緒に持つ（content.byRepeat）。
+ *   today に書くと、別の端末でその前に完了したことに、勝ってしまうため。
+ *   いまの「今日の分」は、`itemOn` か `todayOf` で、2つを合わせて求める。
  * - 一度も変えていない today、day、lock は、値を持たない。合わせると必ず負ける。
  * - 重なったときの左右に使う「置いた時刻」（placedAt）は、置いたと数える変更と同じ
  *   まとまりに入れる。その変更を元に戻すと、一緒に戻る。
@@ -33,7 +36,7 @@ export interface ContentInput {
   estimated: boolean;
   /** はじまりの時刻。0:00 からの分。あれば「予定」、なければ「やりたいこと」 */
   start?: number;
-  /** くり返す曜日。月曜が0で、小さい順 */
+  /** くり返す曜日。月曜が0で、小さい順。空なら、終わっても残すだけで、自動では選ばない */
   repeat?: number[];
   /** くり返さない予定が、どの日のものか（`dayOf` の番号） */
   date?: number;
@@ -53,6 +56,20 @@ export interface Content extends ContentInput {
   at: number;
   /** 書いて予定にした、または時刻や時間を変えた時刻 */
   placedAt?: number;
+  /** 最後に今日の分へ影響した、くり返しの変更 */
+  byRepeat?: ByRepeat;
+}
+
+/** くり返しの変更で、今日の分がどう変わるか。その後に今日の分を変えていれば、使わない */
+export interface ByRepeat {
+  /** 変えた時刻 */
+  at: number;
+  /** 変えた日 */
+  day: number;
+  /** その日の曜日が新しく入った。まだ選んでいなければ、こう選ばれる */
+  chosen?: Chosen;
+  /** その日の曜日が消えた。くり返しで選ばれ、まだ完了していなければ、外れる */
+  isDropped?: boolean;
 }
 
 export interface Today {
@@ -80,6 +97,8 @@ export interface Chosen {
   day: number;
   /** 選んだ順。小さいほうから先に置く */
   order: number;
+  /** 自分で選んだのではなく、くり返しで選ばれた */
+  auto?: boolean;
 }
 
 /** 自動で置いた時刻 */
@@ -144,22 +163,76 @@ export const after = (now: number, ...earlier: (number | undefined)[]) =>
 const sorted = (items: Item[]) =>
   [...items].sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? -1 : 1));
 
+/** 今日やることから外したときに、消える値 */
+const NOT_CHOSEN = { chosen: undefined, manual: undefined, done: undefined };
+
+/** 今日の分に、くり返しの変更を反映する。変わらなければ、同じ値を返す */
+function followRepeat(today: Today | undefined, byRepeat: ByRepeat | undefined) {
+  if (!byRepeat || (today && today.at > byRepeat.at)) return today;
+  const { at, day, chosen, isDropped } = byRepeat;
+  // 前の日に完了したものは、もう今日の分ではない
+  const isPast = today?.done !== undefined && today.done.day < day;
+  if (chosen) {
+    if (today?.chosen && !isPast) return today;
+    const placed = { skippedOn: undefined, chosen, placedAt: chosen.order };
+    return { ...today, ...NOT_CHOSEN, ...placed, at };
+  }
+  const isOut = isDropped && today?.chosen?.auto && !today.done;
+  return isPast || isOut ? { ...today, ...NOT_CHOSEN, at } : today;
+}
+
+/** くり返しの変更も合わせた、いまの「今日の分」 */
+export const todayOf = (item: Item): Today | undefined =>
+  isEvent(item) ? item.today : followRepeat(item.today, item.content.byRepeat);
+
+const itemsOn = new WeakMap<Item, Map<number, Item>>();
+
+/**
+ * その日の項目。「今日の分」に、くり返しの変更を合わせる。前の日に完了したくり返す項目は、
+ * 選んでいないものに戻す。同じ項目と日付なら、同じものを返す。変わらなければ `item` を返す
+ */
+export function itemOn(item: Item, day: number): Item {
+  let known = itemsOn.get(item);
+  if (!known) itemsOn.set(item, (known = new Map<number, Item>()));
+  let result = known.get(day);
+  if (!result) {
+    let today = todayOf(item);
+    const { repeat, byRepeat } = item.content;
+    if (repeat && today?.done && today.done.day < day) {
+      // くり返しの変更より後にして、結果にもう一度合わせても、選ばれないようにする
+      today = { ...today, ...NOT_CHOSEN, at: Math.max(today.at, (byRepeat?.at ?? 0) + 1) };
+    }
+    result = today === item.today ? item : { ...item, today };
+    known.set(day, result);
+  }
+  return result;
+}
+
 /** 重なったとき、後のものほど右に出す */
-const placedAt = ({ createdAt, content, today }: Item) =>
-  Math.max(content.placedAt ?? createdAt, today?.placedAt ?? 0);
+const placedAt = (item: Item) =>
+  Math.max(item.content.placedAt ?? item.createdAt, todayOf(item)?.placedAt ?? 0);
 
 /** これまでに置いたどれよりも後の時刻 */
 export const placeAfterAll = (doc: Doc, now: number) => after(now, ...doc.items.map(placedAt));
 
-export function addItem(doc: Doc, input: ContentInput, now: number, id: string): Doc {
+/** その曜日に、自動で選ばれるか */
+const isPickedOn = ({ start, repeat }: ContentInput, day: number) =>
+  start === undefined && (repeat?.includes(weekdayOf(day)) ?? false);
+
+/** 項目を書く。`day` を渡すと、その日の曜日にくり返すやりたいことは、選ばれる */
+export function addItem(doc: Doc, input: ContentInput, now: number, id: string, day?: number): Doc {
   const createdAt = after(now, doc.items[0]?.createdAt);
   const content: Content = { ...input, at: createdAt };
+  if (day !== undefined && isPickedOn(input, day)) {
+    const chosen = { day, order: placeAfterAll(doc, now), auto: true };
+    content.byRepeat = { at: createdAt, day, chosen };
+  }
   if (input.start !== undefined) content.placedAt = placeAfterAll(doc, now);
   return { ...doc, items: [{ id, createdAt, content }, ...doc.items] };
 }
 
 /** 最後に変えた時刻 */
-const changedAt = (item: Item) => Math.max(item.content.at, item.today?.at ?? 0);
+export const changedAt = (item: Item) => Math.max(item.content.at, item.today?.at ?? 0);
 
 /** 項目を差し替える。一覧から消えていれば、元の場所に戻す */
 function changeItem(
@@ -173,15 +246,12 @@ function changeItem(
   return { ...doc, items: sorted([...doc.items.filter((other) => other.id !== item.id), next]) };
 }
 
-/** 今日やることから外したときに、消える値 */
-const NOT_CHOSEN = { chosen: undefined, manual: undefined, done: undefined };
-
 /** 今日の分を書き換える */
 const changeToday = (doc: Doc, item: Item, change: Partial<Today>, now: number) =>
   changeItem(
     doc,
     item,
-    (current, at) => ({ ...current, today: { ...current.today, ...change, at } }),
+    (current, at) => ({ ...current, today: { ...todayOf(current), ...change, at } }),
     now,
   );
 
@@ -190,28 +260,64 @@ const changeToday = (doc: Doc, item: Item, change: Partial<Today>, now: number) 
  * やりたいことに戻せば、元に戻る
  */
 function keepChoice(current: Item, item: Item, input: ContentInput, at: number): Item {
-  const { today } = current;
-  if (input.start !== undefined)
-    return today?.chosen ? { ...current, today: { ...today, ...NOT_CHOSEN, at } } : current;
-  if (!isEvent(current) || !isTask(item)) return current;
-  const { chosen, placedAt, manual, done } = item.today;
-  return { ...current, today: { ...today, chosen, placedAt, manual, done, at } };
+  if (input.start !== undefined) {
+    // 予定をやりたいことに変えて、また戻しただけなら、今日だけ外したことを残す
+    const today = isEvent(item) ? current.today : todayOf(current);
+    if (!today?.chosen && !current.today?.chosen) return current;
+    return { ...current, today: { ...today, ...NOT_CHOSEN, at } };
+  }
+  const today = isEvent(item) ? undefined : todayOf(item);
+  if (!isEvent(current) || !today?.chosen) return current;
+  const { chosen, placedAt, manual, done } = today;
+  return { ...current, today: { ...current.today, chosen, placedAt, manual, done, at } };
 }
 
-/** 内容を書き換える。`item` は変える前の項目。時刻も長さも `item` と同じなら、置いた順を変えない */
-export function writeContent(doc: Doc, item: Item, input: ContentInput, now: number): Doc {
-  const placed = sameTiming(item.content, input) ? item.content.placedAt : placeAfterAll(doc, now);
+/**
+ * `item`（編集の前）から `input` に変えたとき、今日の分がどう変わるか。
+ * 途中でどう変えても、編集の前と比べて決める。同じ編集の中で、もう決めてあれば、それを使い続ける
+ */
+function repeatChange(current: Item, item: Item, input: ContentInput, next: Required<ByRepeat>) {
+  const { at, day, chosen } = next;
+  const [before, now] = [item.content, current.content];
+  const [was, is] = [isPickedOn(before, day), isPickedOn(input, day)];
+  const known = now.byRepeat?.day === day ? now.byRepeat : undefined;
+  if (!was && is) return known?.chosen && isPickedOn(now, day) ? known : { at, day, chosen };
+  if (was && !is) return known?.isDropped ? known : { at, day, isDropped: true };
+  // 前の日に完了したものが、くり返しを切ったときに、完了に戻らないようにする
+  const { done } = current.today ?? {};
+  if (before.repeat && !input.repeat && done && done.day < day) return { at, day };
+  return before.byRepeat;
+}
+
+/**
+ * 内容を書き換える。`item` は変える前の項目。時刻も長さも `item` と同じなら、置いた順を変えない。
+ * `day` を渡すと、くり返しの変更を、その日の今日の分に反映する。前の内容に戻すときは要らない
+ */
+export function writeContent(
+  doc: Doc,
+  item: Item,
+  input: ContentInput,
+  now: number,
+  day?: number,
+): Doc {
+  const order = placeAfterAll(doc, now);
+  const placed = sameTiming(item.content, input) ? item.content.placedAt : order;
   // 決めるのをやめた値を残さない。知らない値は残す
   const cleared = { start: undefined, repeat: undefined, date: undefined };
-  return changeItem(
-    doc,
-    item,
-    (current, at) => ({
-      ...keepChoice(current, item, input, at),
-      content: { ...current.content, ...cleared, ...input, placedAt: placed, at },
-    }),
-    now,
-  );
+  const changeContent = (current: Item, at: number): Item => {
+    const before = item.content.byRepeat;
+    let byRepeat = input.start === undefined ? before : undefined;
+    if (day !== undefined && input.start === undefined) {
+      const chosen = { day, order, auto: true };
+      byRepeat = repeatChange(current, item, input, { at, day, chosen, isDropped: true });
+    }
+    // 前の変更を置き換えるときは、その結果を今日の分に移しておく
+    const today = byRepeat === before ? current.today : followRepeat(current.today, before);
+    const kept = keepChoice({ ...current, today }, item, input, at);
+    const content = { ...current.content, ...cleared, ...input, placedAt: placed, at, byRepeat };
+    return { ...kept, content };
+  };
+  return changeItem(doc, item, changeContent, now);
 }
 
 /** 予定を、その日だけ外す */
@@ -267,7 +373,7 @@ export function restoreToday(doc: Doc, item: Item, now: number): Doc {
   return changeItem(
     doc,
     item,
-    (current, at) => ({ ...current, today: { ...item.today, at } }),
+    (current, at) => ({ ...current, today: { ...todayOf(item), at } }),
     now,
   );
 }
@@ -318,16 +424,20 @@ export const spanOf = ({ content }: Event): Span => ({
 /** 今日やることに選んだ、やりたいこと */
 export type Task = Item & { today: Today & { chosen: Chosen } };
 
+/** 今日やることに選んでいるか。`itemOn` で求めた項目を渡す */
 export const isTask = (item: Item): item is Task =>
   !isEvent(item) && item.today?.chosen !== undefined;
 
 /** その日の、今日やること。前の日に完了したものは入らない */
 export const tasksOf = (items: Item[], day: number): Task[] =>
-  items.filter(isTask).filter(({ today }) => !today.done || today.done.day >= day);
+  items
+    .map((item) => itemOn(item, day))
+    .filter(isTask)
+    .filter(({ today }) => !today.done || today.done.day >= day);
 
 /**
  * 書きかけの名前を含む、完了していないやりたいこと。2文字以上のときだけ、2件まで。
- * 同じ名前、その言葉で始まる名前、含む名前の順に選ぶ。同じなら新しい順
+ * 同じ名前、その言葉で始まる名前、含む名前の順に選ぶ。同じなら新しい順。`itemOn` で求めた項目を渡す
  */
 export function findWritten(items: Item[], name: string): Item[] {
   const part = normalize(name);
@@ -442,6 +552,18 @@ const isRepeat = (value: unknown) =>
   (Array.isArray(value) &&
     value.every((weekday) => Number.isInteger(weekday) && weekday >= 0 && weekday <= 6));
 
+const isMissingOrBoolean = (value: unknown) => value === undefined || typeof value === 'boolean';
+
+const isChosen = (value: unknown): value is Chosen =>
+  isRecord(value) && isNumber(value.day) && isNumber(value.order) && isMissingOrBoolean(value.auto);
+
+const isByRepeat = (value: unknown): value is ByRepeat =>
+  isRecord(value) &&
+  isNumber(value.at) &&
+  isNumber(value.day) &&
+  (value.chosen === undefined || isChosen(value.chosen)) &&
+  isMissingOrBoolean(value.isDropped);
+
 function isContent(value: unknown): value is Content {
   if (!isRecord(value)) return false;
   return (
@@ -452,12 +574,10 @@ function isContent(value: unknown): value is Content {
     isMissingOrNumber(value.start) &&
     isRepeat(value.repeat) &&
     isMissingOrNumber(value.date) &&
-    isMissingOrNumber(value.placedAt)
+    isMissingOrNumber(value.placedAt) &&
+    (value.byRepeat === undefined || isByRepeat(value.byRepeat))
   );
 }
-
-const isChosen = (value: unknown): value is Chosen =>
-  isRecord(value) && isNumber(value.day) && isNumber(value.order);
 
 const isMissingOrDayTime = (value: unknown) =>
   value === undefined || (isRecord(value) && isNumber(value.day) && isNumber(value.start));

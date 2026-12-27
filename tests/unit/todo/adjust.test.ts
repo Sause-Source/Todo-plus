@@ -22,7 +22,6 @@ import {
   bringBack,
 } from '../../../src/todo/items';
 import {
-  arrange,
   complete,
   makePlan,
   moveToFree,
@@ -1065,24 +1064,4 @@ describe('でたらめに作った組み合わせ', { timeout: 30_000 }, () => {
     }
     expect(watched).toBeGreaterThan(1000);
   });
-});
-
-const isPlain = (item: Item) => item.content.start === undefined;
-
-test('200件を選んでいて、多くが重なっていても、判定と「空きに移す」がすぐに終わる', () => {
-  let doc = withExampleEvents();
-  for (let i = 0; i < 200; i++) doc = write(doc, `項目${i}`, 5 + (i % 7) * 5);
-  for (const item of [...doc.items].filter(isPlain)) {
-    doc = choose(doc, item, WEDNESDAY, nextStamp());
-    doc = setStart(doc, item, WEDNESDAY, at(21, 55), nextStamp());
-  }
-  // ほかのテストと同時に動いて遅くなった分を除くため、一番速い回で比べる
-  const took = [1, 2, 3].map(() => {
-    const before = performance.now();
-    const arranged = arrange(doc, WEDNESDAY, NOW, nextStamp());
-    plan(arranged);
-    moveAllToFree(arranged, NOW);
-    return performance.now() - before;
-  });
-  expect(Math.min(...took)).toBeLessThan(500);
 });

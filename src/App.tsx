@@ -25,6 +25,7 @@ import {
   isLockedOn,
   isTask,
   type Item,
+  itemOn,
   newId,
   restoreLock,
   restoreToday,
@@ -95,8 +96,8 @@ interface Message {
 interface Editing {
   item: Item;
   openerId: string;
-  /** 開いたときの内容 */
-  before: Doc;
+  /** 開いてから、いままでの変更 */
+  change: Change;
 }
 
 /** 開いている「はじめる時刻」の欄 */
@@ -266,7 +267,7 @@ export function App({ store }: { store: Store }) {
     else focusText();
   };
 
-  const { items } = doc;
+  const items = useMemo(() => doc.items.map((item) => itemOn(item, day)), [doc, day]);
   const suggestStart = (minutes: number) =>
     fitIn(planAt(minuteOn(clock, day)).free, minutes) ?? NOON;
 
@@ -294,15 +295,28 @@ export function App({ store }: { store: Store }) {
     makePlan(store.getState().doc, on, minuteOn(clock, on));
   const plannedNow = (item: Item, on = clock.getDay()) =>
     latestPlan(on).tasks.find((task) => task.item.id === item.id);
+  /** 書いた、直した結果、くり返しで選ばれたか外れたら、読み上げに足す文を返し、時間割で見せる */
+  const showChoice = (itemId: string, before: Doc, on: number) => {
+    const { items } = store.getState().doc;
+    const isIn = (list: Item[]) => tasksOf(list, on).some(({ id }) => id === itemId);
+    if (isIn(items)) {
+      if (isIn(before.items)) return '';
+      setReveal({ itemId });
+      return '。今日やることに選びました';
+    }
+    // 予定に変えたものは、時間割に残る
+    const isNowEvent = items.some((item) => item.id === itemId && isEvent(item));
+    return isIn(before.items) && !isNowEvent ? '。今日やることから外れました' : '';
+  };
   /** 操作の結果に、判定を続けて読み上げる */
   const speakResult = (text: string) => {
     const { headline, detail } = latestPlan().verdict;
     speak(`${text}。 ${headline}。${detail}`);
   };
-  /** 知らせを出し、判定を続けて読み上げる */
-  const showResult = (message: Omit<Message, 'id'>) => {
+  /** 知らせを出し、判定を続けて読み上げる。`more` は、読み上げだけに足す文 */
+  const showResult = (message: Omit<Message, 'id'>, more = '') => {
     showToast(message);
-    speakResult(message.text);
+    speakResult(message.text + more);
   };
 
   const add = (input: ContentInput) => {
@@ -310,13 +324,16 @@ export function App({ store }: { store: Store }) {
     // 書いている途中に日付が変わっていたら、新しい日の予定にする
     const on = dayAfterOperation();
     const content = withDate(input, on);
-    const change = operate((current) => addItem(current, content, Date.now(), id), on);
+    const change = operate((current) => addItem(current, content, Date.now(), id, on), on);
     setDraft(EMPTY_DRAFT);
     setOpen(false);
     setNewItemId(id);
     if (content.start === undefined) {
       setToast(null);
-      speak(`「${content.name}」を書きました`);
+      const text = `「${content.name}」を書きました`;
+      const choice = showChoice(id, change.before, on);
+      if (choice) speakResult(text + choice);
+      else speak(text);
     } else {
       const isToday = eventsOn(store.getState().doc.items, on).some((event) => event.id === id);
       const when = isToday || !content.repeat ? '今日' : repeatLabel(content.repeat);
@@ -572,7 +589,8 @@ export function App({ store }: { store: Store }) {
     const on = dayAfterOperation();
     store.sync();
     const current = store.getState().doc;
-    const target = current.items.find(({ id }) => id === item.id);
+    const found = current.items.find(({ id }) => id === item.id);
+    const target = found && itemOn(found, on);
     // 引いている途中に、別のタブで外す、削除する、完了にする、確定するをしていた
     if (!target || !isTask(target) || target.today.done) return;
     if (isLockedOn(current, on)) {
@@ -663,7 +681,22 @@ export function App({ store }: { store: Store }) {
     };
   };
 
-  const edit = (item: Item, openerId: string) => setEditing({ item, openerId, before: latest });
+  const edit = (item: Item, openerId: string) =>
+    setEditing({ item, openerId, change: { before: latest, after: latest } });
+  /**
+   * 直している途中の内容を、すぐに画面へ出す。途中の値でほかのものが動いた分は戻し、
+   * どう直しても、最後の内容だけで時刻が決まるようにする
+   */
+  const changeEditing = (current: Editing, input: ContentInput) => {
+    const { item, change } = current;
+    const content = withDate(input, day, item.content);
+    const { after } = operate((doc) => {
+      const written = writeContent(doc, item, content, Date.now(), day);
+      return restoreSlots(written, change.before, change.after, Date.now());
+    });
+    setToast(null);
+    setEditing({ ...current, change: { before: change.before, after } });
+  };
   /** 時刻を決めるときの最初の値。もう時間割にあれば、その時刻 */
   const suggestStartOf = (item: Item) => (minutes: number) => {
     const placed = planAt(minuteOn(clock, day)).tasks.find((task) => task.item.id === item.id);
@@ -672,28 +705,32 @@ export function App({ store }: { store: Store }) {
       : suggestStart(minutes);
   };
 
-  const closeEditing = ({ item, openerId, before }: Editing, result: EditResult) => {
+  const closeEditing = ({ item, openerId, change }: Editing, result: EditResult) => {
+    const { before } = change;
     const { changed, unusable } = result;
-    // 直している途中に日付が変わっていたら、新しい日の予定にする
+    // 直している途中に日付が変わっていたら、新しい日の予定にし、曜日も新しい日で決める
     const on = dayAfterOperation();
     const content = withDate(result.content, on, item.content);
     const openers = [openerId, nameButtonId(item.id), blockButtonId(item.id)];
     if (changed) {
       // 編集の途中に別のタブの変更が届いていても、後から直した自分の変更を残す
       const current = store.getState().doc.items.find((other) => other.id === item.id)?.content;
-      if (!current || !sameInput(current, content))
-        operate((doc) => writeContent(doc, item, content, Date.now()), on);
+      if (!current || !sameInput(current, content) || on !== day)
+        operate((doc) => writeContent(doc, item, content, Date.now(), on), on);
     }
     const notKept = unusable.length
       ? `${unusable.join('と')}は使えない値だったので、前のままです`
       : '';
     if (changed) {
-      showResult({
-        change: { before, after: store.getState().doc },
-        text: `「${content.name}」を直しました${notKept && `。${notKept}`}`,
-        undo: (current) => writeContent(current, item, item.content, Date.now()),
-        focusIds: openers,
-      });
+      showResult(
+        {
+          change: { before, after: store.getState().doc },
+          text: `「${content.name}」を直しました${notKept && `。${notKept}`}`,
+          undo: (current) => writeContent(current, item, item.content, Date.now()),
+          focusIds: openers,
+        },
+        showChoice(item.id, before, on),
+      );
     } else if (notKept) {
       showToast({ text: `「${content.name}」の${notKept}` });
     }
@@ -881,11 +918,7 @@ export function App({ store }: { store: Store }) {
           item={editing.item}
           openerId={editing.openerId}
           suggestStart={suggestStartOf(editing.item)}
-          onChange={(input) => {
-            const content = withDate(input, day, editing.item.content);
-            setToast(null);
-            operate((current) => writeContent(current, editing.item, content, Date.now()));
-          }}
+          onChange={(input) => changeEditing(editing, input)}
           onClose={(result) => closeEditing(editing, result)}
         />
       )}

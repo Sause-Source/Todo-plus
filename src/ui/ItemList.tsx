@@ -30,9 +30,9 @@ interface Note {
 const NOTE_ICONS: Partial<Record<Note['tone'], IconName>> = { unfit: 'warn', late: 'clock' };
 
 function notesOf(wishes: Item[], { tasks, room }: Plan): (Note | null)[] {
-  const planned = new Map(tasks.map((task) => [task.item, task]));
+  const planned = new Map(tasks.map((task) => [task.item.id, task]));
   return wishes.map((item) => {
-    const task = planned.get(item as (typeof tasks)[number]['item']);
+    const task = planned.get(item.id);
     // 選ぶ前でも、いまの空きに入らないと分かるようにする
     if (item.today?.done) return null;
     if (!task) return item.content.minutes > room ? { text: '入らない', tone: 'plain' } : null;
@@ -86,6 +86,13 @@ function Row({ item, className, lead, children, onEdit, onDelete }: RowProps) {
   );
 }
 
+const RepeatMark = ({ weekdays }: { weekdays: number[] }) => (
+  <>
+    <Icon name="repeat" small />
+    {repeatLabel(weekdays)}
+  </>
+);
+
 interface WishRowProps extends Pick<RowActions, 'onChoose' | 'onEdit' | 'onDelete'> {
   item: Item;
   isChosen: boolean;
@@ -119,7 +126,14 @@ const WishRow = memo(function WishRow(props: WishRowProps) {
         )
       }
     >
-      <span className="name">{content.name}</span>
+      <span>
+        <span className="name">{content.name}</span>
+        {content.repeat && (
+          <span className="when">
+            <RepeatMark weekdays={content.repeat} />
+          </span>
+        )}
+      </span>
       <span className="time">
         {content.estimated && <small>仮 </small>}
         {formatMinutes(content.minutes)}
@@ -135,6 +149,7 @@ const WishRow = memo(function WishRow(props: WishRowProps) {
 });
 
 interface ItemListProps extends RowActions {
+  /** `day` の項目（`itemOn`） */
   items: Item[];
   /** 今日の日付（`dayOf` の番号） */
   day: number;
@@ -214,8 +229,7 @@ export function ItemList(props: ItemListProps) {
         <span>
           <span className="name">{content.name}</span>
           <span className="when">
-            {content.repeat && <Icon name="repeat" small />}
-            {content.repeat ? repeatLabel(content.repeat) : once}
+            {content.repeat ? <RepeatMark weekdays={content.repeat} /> : once}
           </span>
         </span>
         <span className="time">

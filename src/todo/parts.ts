@@ -46,7 +46,7 @@ export interface PartsReading {
   /** 23:59 を過ぎていれば null */
   end: number | null;
   endError: string | null;
-  /** くり返さないか、時刻を決めていなければ null。空なら、曜日を選んでいない */
+  /** くり返さなければ null。空なら、曜日を選んでいない */
   repeat: number[] | null;
 }
 
@@ -58,27 +58,28 @@ export function readParts({ time, clock, repeat }: Parts): PartsReading {
   const error = time.field === null ? null : minutesError(typed);
   const decided = typed !== null && !error ? typed : time.minutes;
   const minutes = decided ?? DEFAULT_MINUTES;
-  const base = { minutes, estimated: decided === null, error };
+  const weekdays = repeat.on ? repeat.weekdays : null;
+  const base = { minutes, estimated: decided === null, error, repeat: weekdays };
 
   const start = clock.on ? clock.start : null;
-  if (start === null) return { ...base, start, end: null, endError: null, repeat: null };
-  const weekdays = repeat.on ? repeat.weekdays : null;
-  if (clock.end !== null)
-    return { ...base, start, end: clock.end, endError: END_BEFORE_START, repeat: weekdays };
+  if (start === null) return { ...base, start, end: null, endError: null };
+  if (clock.end !== null) return { ...base, start, end: clock.end, endError: END_BEFORE_START };
   const end = start + minutes;
   return end > LAST_MINUTE
-    ? { ...base, start, end: null, endError: END_TOO_LATE, repeat: weekdays }
-    : { ...base, start, end, endError: null, repeat: weekdays };
+    ? { ...base, start, end: null, endError: END_TOO_LATE }
+    : { ...base, start, end, endError: null };
 }
 
 export function toInput(name: string, reading: PartsReading): ContentInput {
   const { minutes, estimated, start, repeat } = reading;
+  // 曜日を選ばない予定は、今日だけの予定。やりたいことなら、終わっても残すもの
+  const repeats = repeat !== null && (start === null || repeat.length > 0);
   return {
     name,
     minutes,
     estimated,
     ...(start !== null && { start }),
-    ...(repeat?.length && { repeat }),
+    ...(repeats && { repeat }),
   };
 }
 

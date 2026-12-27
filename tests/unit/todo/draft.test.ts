@@ -15,9 +15,11 @@ import {
   setEnd,
   setMinutes,
   setStart,
+  setWeekdays,
   stepTime,
   switchClock,
   switchRepeat,
+  toggleWeekday,
   typeTime,
 } from '../../../src/todo/parts';
 
@@ -211,6 +213,72 @@ describe('R3: 時刻を、文と部品の両方で決めたとき', () => {
   });
 });
 
+const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
+const toggleRepeat = (draft: Draft) => touchParts(draft, 'repeat', switchRepeat);
+
+describe('R2: くり返しを、文と部品の両方で決めたとき', () => {
+  test('文に書いたくり返しが、部品の値になって見える', () => {
+    expect(readDraft(write('洗濯 40分'))).toMatchObject({ repeat: null });
+    expect(readDraft(write('洗濯 40分 毎日'))).toMatchObject({
+      name: '洗濯',
+      minutes: 40,
+      start: null,
+      repeat: EVERY_DAY,
+    });
+    expect(readDraft(write('朝会 9:30-10:00 平日'))).toMatchObject({
+      name: '朝会',
+      start: at(9, 30),
+      repeat: [0, 1, 2, 3, 4],
+    });
+  });
+
+  test('部品を触ると、文のくり返しだけが消えて、その値から変わる', () => {
+    const draft = write('洗濯 水金 40分');
+    const added = touchParts(draft, 'repeat', (parts) => toggleWeekday(parts, 6));
+    expect(added.text).toBe('洗濯 40分');
+    expect(readDraft(added)).toMatchObject({ name: '洗濯', minutes: 40, repeat: [2, 4, 6] });
+    // 切って入れ直すと、文に書いた曜日に戻る
+    expect(readDraft(toggleRepeat(draft)).repeat).toBeNull();
+    expect(readDraft(toggleRepeat(toggleRepeat(draft))).repeat).toEqual([2, 4]);
+  });
+
+  test('部品で決めた後に文に書くと、文の値になる', () => {
+    const byParts = toggleRepeat(write('洗濯'));
+    expect(readDraft(byParts).repeat).toEqual(EVERY_DAY);
+    expect(readDraft(write('洗濯 火曜', byParts)).repeat).toEqual([1]);
+  });
+
+  test('時間、時刻、おわりの部品を触っても、文のくり返しは残る', () => {
+    const draft = write('朝会 9:30-10:00 平日');
+    for (const touched of [stepDraft(draft, 1), startAt(draft, at(10)), endAt(draft, at(11))]) {
+      expect(touched.text).toBe('朝会 平日');
+      expect(readDraft(touched).repeat).toEqual([0, 1, 2, 3, 4]);
+    }
+  });
+
+  test('くり返しの言葉だけなら名前になり、部品を触っても消えない', () => {
+    const draft = write('毎日 30分');
+    expect(readDraft(draft)).toMatchObject({ name: '毎日', minutes: 30, repeat: null });
+    expect(readDraft(stepDraft(draft, 1))).toMatchObject({ name: '毎日', minutes: 45 });
+    expect(readDraft(toggleRepeat(draft))).toMatchObject({ name: '毎日', repeat: EVERY_DAY });
+  });
+
+  test('前に書いて名前だったくり返しを、部品を触った後に読み直さない', () => {
+    const draft = toggleRepeat(write('洗濯 毎日 土日'));
+    expect(readDraft(draft)).toMatchObject({ name: '洗濯 毎日', repeat: null });
+  });
+
+  test('くり返しを名前に戻すと、選ばれず、部品も切になる', () => {
+    const kept = keepAll(write('洗濯 毎日'));
+    expect(readDraft(kept)).toMatchObject({ name: '洗濯 毎日', repeat: null });
+  });
+
+  test('くり返しだけを書き足しても、部品の使えないおわりは、使えるようにならない', () => {
+    const wrong = endAt(switchTime(write('会議')), at(8));
+    expect(draftError(write('会議 毎日', wrong))?.where).toBe('end');
+  });
+});
+
 describe('R1: 書く部品を閉じたとき', () => {
   test.each(['', ' ', '　'])('文が「%s」なら、決めた時間を忘れて仮に戻す', (text) => {
     const draft = closeDraft(write(text, stepDraft(write('長押し'), 1)));
@@ -221,7 +289,12 @@ describe('R1: 書く部品を閉じたとき', () => {
   test.each([
     ['時刻', (draft: Draft) => startAt(switchTime(draft), at(13))],
     ['切った時刻', (draft: Draft) => switchTime(switchTime(draft))],
-    ['くり返し', (draft: Draft) => touchParts(switchTime(draft), 'repeat', switchRepeat)],
+    ['くり返し', (draft: Draft) => toggleRepeat(draft)],
+    [
+      '曜日を選んでいないくり返し',
+      (draft: Draft) =>
+        touchParts(toggleRepeat(draft), 'repeat', (parts) => setWeekdays(parts, [])),
+    ],
   ])('%sも忘れる。閉じるまでは、書きかけとみなす', (_, set) => {
     const draft = write('', set(write('会議')));
     expect(isDirty(draft)).toBe(true);

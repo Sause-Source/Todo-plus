@@ -80,7 +80,7 @@ describe('R3: 予定を書く', () => {
   test('毎日の予定を、部品だけなら6手で登録できる', async () => {
     const { user } = renderApp();
     await user.type(textField(), '昼食'); // 1
-    expect(screen.queryByRole('switch', { name: 'くり返す' })).not.toBeInTheDocument();
+    expect(repeatSwitch()).not.toBeChecked();
     await user.click(clockSwitch()); // 2
     setTime(startField(), '12:00'); // 3
     setTime(endField(), '13:00'); // 4
@@ -322,7 +322,9 @@ describe('R3: 予定を直す、削除する', () => {
     setTime(startField(), '13:00');
     await user.click(repeatSwitch());
     await user.click(clockSwitch());
-    expect(blocks()).toEqual([]);
+    // 毎日するやりたいことになり、今日やることに選ばれる
+    expect(blocks()).toEqual(['9:10']);
+    expect(eventRows()).toEqual([]);
     expect(rowsIn('やりたいこと')).toHaveLength(1);
     await user.click(clockSwitch());
     await user.keyboard('{Escape}');
@@ -623,6 +625,6 @@ test('まだ動かない部品を置かない', async () => {
   await user.type(textField(), '読書');
   expect(timeField()).toBeInTheDocument();
   expect(
-    screen.queryByText(/確定|今日をリセット|空きに移す|完了|ログイン|くり返す/),
+    screen.queryByText(/確定|今日をリセット|空きに移す|完了|ログイン/),
   ).not.toBeInTheDocument();
 });

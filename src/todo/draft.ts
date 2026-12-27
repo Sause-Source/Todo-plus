@@ -21,7 +21,8 @@ export interface DraftReading extends PartsReading {
 /** 文の言葉を、部品の値にする */
 function applyWords(parts: Parts, words: ReadWord[]): Parts {
   let next = parts;
-  for (const { start } of words) {
+  for (const { start, repeat } of words) {
+    if (repeat) next = { ...next, repeat: { on: true, weekdays: repeat } };
     if (start !== undefined) next = { ...next, clock: { on: true, start, end: null } };
   }
   for (const { start, minutes } of words) {
@@ -49,6 +50,7 @@ export function isDirty({ text, time, clock, repeat }: Draft): boolean {
     time.minutes !== null ||
     time.field !== null ||
     clock.start !== null ||
+    repeat.on ||
     repeat.weekdays.length > 0
   );
 }
@@ -65,7 +67,7 @@ export function typeDraftText(draft: Draft, text: string): Draft {
   const next = { ...draft, text, keepAsName };
   // 後から文に書いたので、部品に残っていた使えない値は忘れる
   if (words.some((word) => word.minutes !== undefined)) next.time = { ...next.time, field: null };
-  if (words.length) next.clock = { ...next.clock, end: null };
+  if (words.some((word) => !word.repeat)) next.clock = { ...next.clock, end: null };
   return next;
 }
 
@@ -73,9 +75,10 @@ export function typeDraftText(draft: Draft, text: string): Draft {
 export type PartKind = 'time' | 'clock' | 'end' | 'repeat';
 
 const isTaken = (word: ReadWord, kind: PartKind) =>
-  kind === 'end' ||
+  (kind === 'end' && word.repeat === undefined) ||
   (kind === 'time' && word.minutes !== undefined) ||
-  (kind === 'clock' && word.start !== undefined);
+  (kind === 'clock' && word.start !== undefined) ||
+  (kind === 'repeat' && word.repeat !== undefined);
 
 /** 部品を触る。文の中の同じ種類の言葉を消し、その値を部品に移してから変える */
 export function touchParts(draft: Draft, kind: PartKind, change: (parts: Parts) => Parts): Draft {

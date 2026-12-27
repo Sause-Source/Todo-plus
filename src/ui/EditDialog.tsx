@@ -50,9 +50,8 @@ export function EditDialog(props: EditDialogProps) {
     let input = toInput(nextName.trim() || original.name, next);
     if (next.endError) {
       // 時刻が使えない間は、前の時刻と長さのままにする
-      const { start, minutes, estimated } = saved.current;
-      input = { ...input, start, minutes, estimated };
-      if (start === undefined) delete input.repeat;
+      const { start = null, minutes, estimated } = saved.current;
+      input = toInput(input.name, { ...next, start, minutes, estimated });
     }
     if (sameInput(input, saved.current)) return;
     saved.current = input;

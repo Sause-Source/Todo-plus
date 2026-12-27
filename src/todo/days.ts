@@ -1,5 +1,6 @@
 const DAY_MS = 24 * 60 * 60 * 1000;
-const WEEKDAYS = '月火水木金土日';
+/** 曜日の名前。月曜から順 */
+export const WEEKDAYS = '月火水木金土日';
 
 /** 曜日は、月曜が0、日曜が6 */
 export const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];

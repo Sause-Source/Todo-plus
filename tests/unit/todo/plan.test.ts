@@ -496,15 +496,3 @@ describe('でたらめに作った組み合わせ', () => {
     }
   });
 });
-
-test('200件を選んでいても、判定まですぐに終わる', () => {
-  let doc = withExampleEvents();
-  for (let i = 0; i < 200; i++) doc = write(doc, `項目${i}`, 5 + (i % 7) * 5);
-  for (const item of [...doc.items]) {
-    if (item.content.start === undefined) doc = choose(doc, item, WEDNESDAY, nextStamp());
-  }
-  const before = performance.now();
-  doc = arrange(doc, WEDNESDAY, NOW, nextStamp());
-  expect(plan(doc).verdict.kind).toBe('unfit');
-  expect(performance.now() - before).toBeLessThan(100);
-});

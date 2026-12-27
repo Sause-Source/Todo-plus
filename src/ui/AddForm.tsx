@@ -7,6 +7,7 @@ import {
   useState,
   type RefObject,
 } from 'react';
+import { repeatLabel } from '../todo/days';
 import {
   type Draft,
   draftError,
@@ -222,6 +223,7 @@ export function AddForm(props: AddFormProps) {
                       <small>
                         {item.content.estimated && '仮 '}
                         {formatMinutes(item.content.minutes)}
+                        {item.content.repeat && `・${repeatLabel(item.content.repeat)}`}
                       </small>
                     </span>
                   </li>

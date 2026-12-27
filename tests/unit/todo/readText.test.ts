@@ -1,12 +1,13 @@
 import { describe, expect, test } from 'vitest';
 import { readMinutes, readText } from '../../../src/todo/readText';
 
-/** 名前と時間。時刻も読んだときだけ、はじまり（start）を足す */
+/** 名前と時間。時刻とくり返しは、読んだときだけ足す */
 const read = (text: string, keepAsName: string[] = []) => {
   const { name, words } = readText(text, keepAsName);
   const start = words.find((word) => word.start !== undefined)?.start;
   const minutes = words.find((word) => word.minutes !== undefined)?.minutes ?? null;
-  return { name, minutes, ...(start !== undefined && { start }) };
+  const repeat = words.find((word) => word.repeat !== undefined)?.repeat;
+  return { name, minutes, ...(start !== undefined && { start }), ...(repeat && { repeat }) };
 };
 const at = (hours: number, minutes = 0) => hours * 60 + minutes;
 
@@ -101,22 +102,6 @@ describe('R1: 名前に続けて書いた時間を読み取る', () => {
     '10-20分',
   ])('「%s」は、全部が名前のまま', (text) => {
     expect(read(text)).toEqual({ name: text, minutes: null });
-  });
-
-  test.each(['洗濯 毎日', '洗濯 月水金', '洗濯 毎週火曜'])(
-    'くり返しはまだ読まない: 「%s」は名前のまま',
-    (text) => {
-      expect(read(text)).toEqual({ name: text, minutes: null });
-    },
-  );
-
-  test('くり返しと一緒に書いた時間と時刻は読み、くり返しは名前に残す', () => {
-    expect(read('洗濯 40分 毎日')).toEqual({ name: '洗濯 毎日', minutes: 40 });
-    expect(read('朝会 9:30-10:00 平日')).toEqual({
-      name: '朝会 平日',
-      start: at(9, 30),
-      minutes: 30,
-    });
   });
 
   test('続いた空白は1つにする', () => {
@@ -341,5 +326,135 @@ describe('R3: 時刻と時間を続けて書いたとき', () => {
   test('時刻のすぐ後に続けた時間も読む', () => {
     const { words } = readText('洗濯 13時から30m', []);
     expect(words.map((word) => word.text)).toEqual(['13時から', '30m']);
+  });
+});
+
+const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
+const WEEKDAYS = [0, 1, 2, 3, 4];
+
+describe('R1・R2: 名前に続けて書いたくり返しを読み取る', () => {
+  const WRITINGS: [string, number[]][] = [
+    ['毎日', EVERY_DAY],
+    ['平日', WEEKDAYS],
+    ['土日', [5, 6]],
+    ['月水金', [0, 2, 4]],
+    ['月・水・金', [0, 2, 4]],
+    ['月〜金', WEEKDAYS],
+    ['月~金', WEEKDAYS],
+    ['月-金', WEEKDAYS],
+    ['月ー金', WEEKDAYS],
+    ['火〜日', [1, 2, 3, 4, 5, 6]],
+    ['火曜', [1]],
+    ['火曜日', [1]],
+    ['毎週火', [1]],
+    ['毎週火曜', [1]],
+    ['毎週火曜日', [1]],
+    ['毎日曜', [6]],
+    ['毎日曜日', [6]],
+    ['毎土曜', [5]],
+    ['毎週日', [6]],
+    ['毎週 火曜', [1]],
+    ['毎週月水金', [0, 2, 4]],
+    ['毎週土日', [5, 6]],
+    ['毎週月〜金', WEEKDAYS],
+    ['月曜〜金曜', WEEKDAYS],
+    ['月曜日〜金曜日', WEEKDAYS],
+    ['火曜・木曜', [1, 3]],
+    ['火木曜', [1, 3]],
+    ['土曜日曜', [5, 6]],
+    ['土曜日日曜日', [5, 6]],
+    ['月火水木金土日', EVERY_DAY],
+  ];
+
+  test.each(WRITINGS)(
+    '「洗濯 %s」。全角でも、名前が後でも、続きがあっても同じ',
+    (writing, repeat) => {
+      const expected = { name: '洗濯', minutes: null, repeat };
+      expect(read(`洗濯 ${writing}`)).toEqual(expected);
+      expect(read(toFullWidth(`洗濯 ${writing}`))).toEqual(expected);
+      expect(read(`${writing} 洗濯`)).toEqual(expected);
+      expect(read(`洗濯、${writing}。`)).toEqual(expected);
+      expect(read(`洗濯 ${writing} 白い服`)).toEqual({ ...expected, name: '洗濯 白い服' });
+    },
+  );
+
+  test.each(WRITINGS)('「%s」の前後に、時間と時刻をつなげて書いても読む', (writing, repeat) => {
+    const long = { name: '洗濯', minutes: 40, repeat };
+    expect(read(`洗濯 40分 ${writing}`)).toEqual(long);
+    expect(read(`洗濯 ${writing} 40分`)).toEqual(long);
+    expect(read(`洗濯 40分${writing}`)).toEqual(long);
+    expect(read(`洗濯40分${writing}`)).toEqual(long);
+    expect(read(`洗濯 ${writing}40分`)).toEqual(long);
+    const timed = { name: '洗濯', start: at(13), repeat };
+    expect(read(`洗濯 13:00${writing}`)).toEqual({ ...timed, minutes: null });
+    expect(read(`洗濯 ${writing}13:00-14:00`)).toEqual({ ...timed, minutes: 60 });
+    expect(read(`洗濯 ${writing} 13時半 30分`)).toEqual({
+      ...timed,
+      start: at(13, 30),
+      minutes: 30,
+    });
+  });
+
+  test.each([
+    ['洗濯 40分 毎日', { name: '洗濯', minutes: 40, repeat: EVERY_DAY }],
+    ['朝会 9:30-10:00 平日', { name: '朝会', start: at(9, 30), minutes: 30, repeat: WEEKDAYS }],
+    ['洗濯 毎日 土日', { name: '洗濯 毎日', minutes: null, repeat: [5, 6] }],
+    ['ヨガ 月曜 水曜', { name: 'ヨガ 月曜', minutes: null, repeat: [2] }],
+  ])('「%s」', (text, expected) => {
+    expect(read(text)).toEqual(expected);
+  });
+
+  test.each([
+    ['毎日', { name: '毎日', minutes: null }],
+    ['月水金', { name: '月水金', minutes: null }],
+    ['土日 30分', { name: '土日', minutes: 30 }],
+    ['13:00 毎日 1h', { name: '毎日', start: at(13), minutes: 60 }],
+    ['毎日 平日', { name: '毎日', minutes: null, repeat: WEEKDAYS }],
+  ])('名前が空になる「%s」は、くり返しの言葉を名前に戻す', (text, expected) => {
+    expect(read(text)).toEqual(expected);
+  });
+
+  test.each([
+    '洗濯毎日',
+    '洗濯 毎日やる',
+    '洗濯 毎週',
+    '洗濯 毎週末',
+    '洗濯 毎火',
+    '洗濯 毎平日',
+    '洗濯 毎週平日',
+    '洗濯 火',
+    '洗濯 金月',
+    '洗濯 毎週金月',
+    '洗濯 金曜・月曜',
+    '洗濯 月月',
+    '洗濯 金〜月',
+    '洗濯 月〜月',
+    '洗濯 月〜水・金',
+    '洗濯 月・',
+    '洗濯 月、水、金',
+    '第3土曜 当番の表',
+    '洗濯 毎日13時',
+    '日 月 火',
+    '月曜から金曜の予定',
+    '40分毎日新聞',
+    '30分土木',
+  ])('「%s」は、全部が名前のまま', (text) => {
+    expect(read(text)).toEqual({ name: text, minutes: null });
+  });
+
+  test('名前に戻したくり返しは、その一部も読まない', () => {
+    for (const writing of ['毎日', '月〜金', '毎週火曜', '月・水・金']) {
+      expect(read(`洗濯 ${writing} 40分`, [writing])).toEqual({
+        name: `洗濯 ${writing}`,
+        minutes: 40,
+      });
+    }
+  });
+
+  test('読み取った言葉の位置は、元の文の位置と同じ', () => {
+    const text = '洗濯　月〜金　40分';
+    const { words } = readText(text, []);
+    expect(words.map(({ text }) => text)).toEqual(['月〜金', '40分']);
+    expect(words.map(({ from, to }) => text.slice(from, to))).toEqual(['月〜金', '40分']);
   });
 });

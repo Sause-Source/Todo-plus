@@ -126,9 +126,7 @@ describe('R4: 選ぶ', () => {
     await user.click(pick('洗濯'));
     await user.click(pick('読書'));
     await user.type(textField(), '洗濯');
-    expect(
-      screen.queryByText(/今日をリセット|新しい日|ログイン|共有|くり返す/),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/今日をリセット|新しい日|ログイン|共有/)).not.toBeInTheDocument();
   });
 });
 
