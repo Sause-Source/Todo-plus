@@ -52,6 +52,11 @@
   --gutter: var(--space-m);
   /* 押す部品の最小の大きさ */
   --tap: 44px;
+  /* 端末の時計の帯、ホームバー、横向きの切り欠き。ホーム画面から開いたときなどに、画面と重なる */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
   /* スマホの下の、画面の切り替え */
   --nav: 48px;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);

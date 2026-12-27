@@ -467,8 +467,8 @@ header {
   display: flex;
   align-items: center;
   gap: var(--space-s);
-  height: 44px;
-  padding: 0 var(--gutter);
+  height: calc(44px + var(--safe-top));
+  padding: var(--safe-top) var(--gutter) 0;
 }
 
 .logo {
@@ -680,7 +680,7 @@ h1 {
 .today {
   /* 位置は自分で保つ。ブラウザの補正と重なると、2回動く */
   overflow-anchor: none;
-  padding-bottom: 80px;
+  padding-bottom: calc(80px + var(--safe-bottom));
 }
 
 .list ul {
@@ -1392,7 +1392,7 @@ h1 {
 /* ---------- 知らせ ---------- */
 .bottom {
   position: fixed;
-  inset: auto 0 var(--covered, 0);
+  inset: auto var(--safe-right) var(--covered, 0) var(--safe-left);
   z-index: var(--layer-bottom);
   pointer-events: none;
 }
@@ -1402,7 +1402,7 @@ h1 {
 }
 
 .bottom .problem:last-child {
-  padding-bottom: calc(6px + env(safe-area-inset-bottom));
+  padding-bottom: calc(6px + var(--safe-bottom));
 }
 
 .bar {
@@ -1413,7 +1413,7 @@ h1 {
 nav {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  padding-bottom: env(safe-area-inset-bottom);
+  padding-bottom: var(--safe-bottom);
   border-top: 1px solid var(--line);
   background: var(--bg);
 }
@@ -1451,7 +1451,7 @@ nav [aria-current] {
 }
 
 .toast:last-child {
-  margin-bottom: calc(var(--space-s) + env(safe-area-inset-bottom));
+  margin-bottom: calc(var(--space-s) + var(--safe-bottom));
 }
 
 .toast p {
@@ -1479,6 +1479,11 @@ nav [aria-current] {
 }
 
 /* ---------- 骨組み ---------- */
+/* 下の帯と編集の画面は、画面に固定しているので、別に避ける */
+.app {
+  padding: 0 var(--safe-right) 0 var(--safe-left);
+}
+
 @media (max-width: 899px) {
   .top {
     position: sticky;
@@ -1487,11 +1492,11 @@ nav [aria-current] {
 
   .row button {
     /* 固定した部分の下に隠れた行へ、キーで移ったとき */
-    scroll-margin: 140px 0 calc(140px + var(--nav));
+    scroll-margin: calc(140px + var(--safe-top)) 0 calc(140px + var(--nav) + var(--safe-bottom));
   }
 
   .app:has(.new-day) .row button {
-    scroll-margin-top: 210px;
+    scroll-margin-top: calc(210px + var(--safe-top));
   }
 
   .reset {
@@ -1500,11 +1505,11 @@ nav [aria-current] {
 
   /* 判定と知らせが一番高くなったときでも、最後の行が見える所まで動かせる */
   .list {
-    padding-bottom: calc(210px + var(--nav));
+    padding-bottom: calc(210px + var(--nav) + var(--safe-bottom));
   }
 
   .today {
-    padding-bottom: calc(360px + var(--nav));
+    padding-bottom: calc(360px + var(--nav) + var(--safe-bottom));
   }
 
   .today {
@@ -1513,7 +1518,7 @@ nav [aria-current] {
   }
 
   .app:has(.bottom .problem) :is(.list, .today) {
-    padding-bottom: calc(420px + var(--nav));
+    padding-bottom: calc(420px + var(--nav) + var(--safe-bottom));
   }
 
   .clock-hint {
@@ -1526,8 +1531,8 @@ nav [aria-current] {
 
   .dialog {
     top: calc(var(--visible-top, 0px) + 8px);
-    right: var(--space-s);
-    left: var(--space-s);
+    right: calc(var(--space-s) + var(--safe-right));
+    left: calc(var(--space-s) + var(--safe-left));
   }
 }
 
@@ -1602,7 +1607,7 @@ nav [aria-current] {
   }
 
   header {
-    height: 48px;
+    height: calc(48px + var(--safe-top));
     border-bottom: 1px solid var(--line);
   }
 
@@ -1624,11 +1629,20 @@ nav [aria-current] {
     right: var(--gutter);
     left: var(--gutter);
     padding: 7px var(--space-m);
+    container-type: inline-size;
+  }
+
+  /* 横向きの切り欠きの分だけ、左の列が細いとき。幅900pxの画面では474px */
+  @container (width < 474px) {
+    .parts-line,
+    .weekdays-line {
+      flex-wrap: wrap;
+    }
   }
 
   .parts-line {
     display: flex;
-    gap: 0 clamp(16px, (100vw - 780px) / 8, 28px);
+    gap: 0 clamp(16px, (100vw - var(--safe-left) - var(--safe-right) - 780px) / 8, 28px);
     white-space: nowrap;
   }
 
@@ -1712,7 +1726,7 @@ nav [aria-current] {
   }
 
   .bottom .toast {
-    margin: 0 auto 20px;
+    margin: 0 auto calc(20px + var(--safe-bottom));
   }
 }
 

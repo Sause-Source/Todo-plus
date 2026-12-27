@@ -5,7 +5,7 @@ import { LONG_NAME, NOW, openWithItems, rows, textField, timeField } from '../he
 test.beforeEach(({ page }) => page.clock.setFixedTime(NOW));
 
 test('R1・R9: 書いて、直して、削除した結果が、開き直しても残る', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('./');
   await expect(page.getByText('思いついたことを、上に書いてください')).toBeVisible();
 
   await textField(page).fill('洗濯 40分');
@@ -29,7 +29,7 @@ test('R1・R9: 書いて、直して、削除した結果が、開き直して�
 
 test('R9: アプリ自身のファイル以外に、通信しない', async ({ page, baseURL }) => {
   // 読んでよいのは、公開したファイルだけ。書いた内容を URL や本文に付けて送ることも許さない
-  const ownFile = new RegExp(`^${baseURL}/(assets/[\\w.-]+)?$`);
+  const ownFile = new RegExp(`^${baseURL}(assets/[\\w.-]+)?$`);
   const outside: string[] = [];
   page.on('request', (request) => {
     const isOwnFile = request.method() === 'GET' && ownFile.test(request.url());
@@ -41,7 +41,7 @@ test('R9: アプリ自身のファイル以外に、通信しない', async ({ p
     if (message.type() === 'error') errors.push(message.text());
   });
 
-  await page.goto('/');
+  await page.goto('./');
   await textField(page).fill('洗濯 40分');
   await page.keyboard.press('Enter');
   await page.getByRole('button', { name: '洗濯を削除' }).click();
@@ -56,7 +56,7 @@ test('R9: アプリ自身のファイル以外に、通信しない', async ({ p
 test('R1: 日本語の変換を確定する Enter では追加しない。変換の途中でも「追加」は押せる', async ({
   page,
 }) => {
-  await page.goto('/');
+  await page.goto('./');
   await textField(page).click();
   const cdp = await page.context().newCDPSession(page);
   const compose = (text: string) =>
@@ -88,7 +88,7 @@ test('R1: 日本語の変換を確定する Enter では追加しない。変換
 });
 
 test('R12: 手数の上限を守る', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('./');
   // 1つの欄に入れる、キーを押す、押す、を1手と数える
   let steps = 0;
   const write = async (text: string) => {
@@ -149,7 +149,7 @@ test('R12: キーボードだけで、書く、時間を変える、直す、削
   page,
 }) => {
   const { keyboard } = page;
-  await page.goto('/');
+  await page.goto('./');
   // 描かれる前に送ったキーは、ブラウザが捨てる
   await expect(textField(page)).toBeInViewport();
   await keyboard.press('Tab');
@@ -196,9 +196,9 @@ test('R9: 2つのタブで書いても、どちらの内容も消えず、触ら
   page,
   context,
 }) => {
-  await page.goto('/');
+  await page.goto('./');
   const other = await context.newPage();
-  await other.goto('/');
+  await other.goto('./');
   await textField(page).fill('1つめのタブ');
   await page.keyboard.press('Enter');
   await expect(rows(other)).toHaveText(['1つめのタブ仮 30分']);
@@ -217,7 +217,7 @@ test('R9: 保存が使えないブラウザでも書けて、保存できない�
       },
     });
   });
-  await page.goto('/');
+  await page.goto('./');
   const notice = page.locator('.problem');
   await expect(notice).toBeInViewport({ ratio: 1 });
   await expect(notice).toContainText('この端末に保存できませんでした');
@@ -242,7 +242,7 @@ test('R12: 200件あっても、書いてすぐ一覧に出る', async ({ page }
 });
 
 test('時間の欄で ↑ を押してすぐ次の部品に移っても、フォーカスが戻らない', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('./');
   await textField(page).fill('洗濯');
   await timeField(page).focus();
   const longer = page.getByRole('button', { name: '長くする' });
@@ -261,7 +261,7 @@ test('時間の欄で ↑ を押してすぐ次の部品に移っても、フォ
 test('R1: 時間を決めてから文を消して閉じると、次に書くものに前の時間が付かない', async ({
   page,
 }) => {
-  await page.goto('/');
+  await page.goto('./');
   const closings = [
     () => page.keyboard.press('Escape'),
     () => page.getByRole('main').click({ position: { x: 5, y: 150 } }),

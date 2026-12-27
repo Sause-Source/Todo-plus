@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+import { keepOffline } from './offline/register';
 import { createStore } from './storage/store';
 import './styles/tokens.css';
 import './styles/app.css';
@@ -17,3 +18,6 @@ createRoot(root).render(
     <App store={store} />
   </StrictMode>,
 );
+
+// 開発中（npm run dev）は sw.js がなく、直したものがすぐに出ないと困るので、登録しない
+if (import.meta.env.PROD) void keepOffline();

@@ -85,7 +85,7 @@ developer が準備の工程で上から順に行い、結果をこのファイ�
 - Markdown と `ai-docs/` は Prettier の対象外。
 - unit と integration では `tests/helpers/fakeStorage.ts` を保存先に使う。容量不足や、保存が使えない状態も作れる。画面は `tests/helpers/renderApp.tsx` で開く。同じ保存先を渡すと、開き直しや別のタブになる。
 - jsdom には `matchMedia` がないので、`tests/helpers/setup.ts` で PC の幅として答えている。スマホの幅は e2e で確かめる。
-- 画面のテストの並列は2に固定している（`playwright.config.ts` の `workers`）。全部で約6〜7分かかる。
+- 画面のテストの並列は2に固定している（`playwright.config.ts` の `workers`）。全部で約4〜8分かかる。
 - `npm run preview` を動かしたままだと、ポートが違っても `npm run test:e2e` は始まらない（Vite が二重の起動を止める）。先に止める。
 - 時刻を決めて確かめるとき、e2e は `openWithEvents`（`tests/helpers/e2e.ts`）で6月10日（水）9:10 に開き、`page.clock.runFor` で進める。integration は `vi.useFakeTimers` を使う。
 - 端末の時計のまま確かめると、夜は「入らない」が付いて落ちる。予定を使わないテストでも、時刻を9:10にそろえる（e2e は `page.clock.setFixedTime(NOW)`、integration は `vi.setSystemTime`）。
@@ -98,4 +98,11 @@ developer が準備の工程で上から順に行い、結果をこのファイ�
 - 内容を変える前には、必ず `startDay`（`src/todo/reset.ts`）を通す。新しい日の案内を出すかは、そこで決まる。画面では `App.tsx` の `operate` が行う。テストで日をまたぐときも、先に呼ぶ。
 - 1日の最初のリセットと、リセットの「元に戻す」は、変えた時刻に「いま」ではなく、前の値のすぐ後を使う。古い内容の端末が、ほかの端末の変更に勝たないようにするため。`now` に直さない。
 - 描き直しの前後で位置を保つときは、前の位置を `BeforeDraw`（`src/ui/BeforeDraw.ts`）で、描く直前に読む。描いた後では、中身が短くなった分だけ、ブラウザに位置を詰められている。`scroll` イベントで覚えた値は、届くのが遅れて古いことがある。
-- GitHub Pages で開くための `base` の設定は、まだ入れていない（T7 で行う）。
+- 画面は、公開先と同じ `/PersonalizedTodo/` の下で動く（`vite.config.ts` の `base`）。e2e で開くときは `page.goto('./')` と書く。`'/'` では開けない。ビルドした画面は `npm run build && npm run preview` で開く。
+- Service Worker は `src/offline/sw.ts`。型の設定だけ `tsconfig.sw.json` に分けてある。公開する全ファイルの名前と中身の値は、ビルドのときに `vite.config.ts` が書き込むので、ファイルを足しても手で直す所はない。
+- Service Worker は `npm run dev` では動かない。`npm run preview` を自分のブラウザで開くと登録され、次からは1つ前にビルドしたものが先に出る。直したものは、もう一度開くと出る。
+- 新しい版への切り替わり、通信なし、公開の途中は、`tests/helpers/site.ts` で確かめる。同じ設定で2つの版をビルドし、GitHub Pages と同じように配る。`npm run preview` は、ないファイルにも画面を返すので、404 は分からない。通信がないときの読み込みを確かめるときは `cache: 'reload'` を付ける。付けないと、ブラウザの10分のキャッシュが答えて、間違いを見落とす。
+- アイコンの PNG は `ai-docs/design/app-icon.svg` から作る。元の絵を変えたら `npm run test:e2e -- tests/e2e/icons.spec.ts --project=pc --update-snapshots` で作り直す。ほかのテストは、絵を比べない。
+- 端末の時計の帯、ホームバー、横向きの切り欠きの幅は、CSS の `--safe-top`、`--safe-bottom`、`--safe-left`、`--safe-right`（`tokens.css`）を使う。`getVisibleArea` は、それを除いた範囲を返す。`position: fixed` の部品は `.app` の余白が効かないので、自分で避ける。e2e では `setInsets` と `LANDSCAPE`（`tests/helpers/e2e.ts`）で試せる。
+- 横向きのスマホのような低い画面では、Playwright が押す前に自分でスクロールし、引く動きも端の自動スクロールに入りやすい。位置を比べるテストでは、部品を端から離しておく。
+- GitHub Actions は `.github/workflows/publish.yml`。`CI` があると、e2e はビルドをせず、先に作った `dist/` を確かめる。手元で `CI` を付けて動かすときは、先に `npm run build` をする。

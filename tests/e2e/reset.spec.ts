@@ -55,7 +55,7 @@ test('R8・R12: 新しい日に2件選んでからリセットは1手。2件と�
   page,
 }) => {
   await page.clock.install({ time: NOW });
-  await page.goto('/');
+  await page.goto('./');
   await write(page, '洗濯 40分 平日', '買い物 45分', '読書 1時間', '電話 5分', '手紙 20分');
   await expect(notice(page)).toHaveCount(0);
   for (const name of ['買い物', '電話']) await pick(page, name).click();
@@ -223,7 +223,7 @@ test('R8: ほかのタブでリセットすると、案内が消え、見てい�
   const before = await top(page, row);
   const other = await context.newPage();
   await other.clock.install({ time: new Date(2026, 5, 11, 9, 0) });
-  await other.goto('/');
+  await other.goto('./');
   await pick(other, '項目4').click();
   await resetButton(other).click();
   await expect(notice(page)).toHaveCount(0);
@@ -299,7 +299,7 @@ test('R8: 時刻の欄を開いている途中に日付をまたいでも、閉�
   page,
 }) => {
   await page.clock.install({ time: new Date(2026, 5, 10, 9, 10) });
-  await page.goto('/');
+  await page.goto('./');
   await write(page, '洗濯 40分');
   await pick(page, '洗濯').click();
   await showView(page, '今日やること');

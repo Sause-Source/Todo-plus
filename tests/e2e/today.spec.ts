@@ -47,7 +47,7 @@ test('R4・R12: 5件書いて3件選び、収まるか分かるまで13手。思
   page,
 }) => {
   await page.clock.setFixedTime(NOW);
-  await page.goto('/');
+  await page.goto('./');
   let steps = 0;
   for (const text of ['洗濯 40分', '読書 1h', '買い物', '掃除', '散歩']) {
     await textField(page).fill(text);
@@ -161,7 +161,7 @@ test('判定の高さが変わっても、時間割で見ている時刻は同�
   const height = (await boxOf(verdict(page))).height;
   // 触っていない所から変える。スマホでは、別のタブで選ぶ
   const other = await page.context().newPage();
-  await other.goto('/');
+  await other.goto('./');
   await pick(other, '大そうじ').click();
   await pick(other, '映画').click();
   await expect(verdict(page)).toContainText('入らない2件');
@@ -202,7 +202,7 @@ test('時間割の一番下を見ていて、スクロールの知らせが届�
   const line = blocks(page).filter({ hasText: '荷物の受け取り' });
   const before = (await boxOf(line)).y;
   const other = await page.context().newPage();
-  await other.goto('/');
+  await other.goto('./');
   for (const [name, text] of [
     ['大そうじ', '大そうじ13時間・外すと収まります'],
     ['映画', '入らない2件'],
@@ -307,7 +307,7 @@ test('R9: 2つのタブで同時に選んでも、両方が選ばれ、重なら
   await openWithEvents(page, DAY);
   await write(page, '洗濯 40分', '読書 30分');
   const other = await context.newPage();
-  await other.goto('/');
+  await other.goto('./');
   await Promise.all([pick(page, '洗濯').click(), pick(other, '読書').click()]);
   for (const tab of [page, other]) {
     await expect(pick(tab, '洗濯')).toBeChecked();

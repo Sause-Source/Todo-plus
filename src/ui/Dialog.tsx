@@ -41,7 +41,7 @@ export function Dialog({ label, className, openerId, onOpen, onClose, children }
     const wanted = lastTop.current ?? [below, above].find((y) => y >= highest && y <= lowest);
     const top = Math.max(highest, Math.min(wanted ?? lowest, lowest));
     lastTop.current = top;
-    const left = Math.max(GAP, Math.min(row.left, window.innerWidth - width - GAP));
+    const left = Math.max(visible.left + GAP, Math.min(row.left, visible.right - width - GAP));
     dialog.style.setProperty('--left', `${left}px`);
     dialog.style.setProperty('--top', `${top}px`);
   }, []);

@@ -2,12 +2,15 @@ import { expect, test, type Page } from '@playwright/test';
 import {
   at,
   EVERY_DAY,
+  type Insets,
   isPhone,
+  LANDSCAPE,
   LONG_NAME,
   NOW,
   openWithEvents,
   openWithItems,
   rows,
+  setInsets,
   showKeyboard,
   showView,
   textField,
@@ -28,12 +31,28 @@ const scrollTo = (page: Page, top: number) =>
     if (main) main.scrollTop = y;
   }, top);
 
-/** 横スクロール、欠けた文字、44px未満の部品、4.5:1未満の文字、青いボタンの数を調べる */
+interface Screen {
+  width: number;
+  height: number;
+  insets?: Insets;
+}
+/** 確かめる幅。横向きで左右に切り欠きのある端末も、いつも確かめる */
+const screens = (...widths: number[]): Screen[] => [
+  ...widths.map((width) => ({ width, height: 740 })),
+  ...LANDSCAPE,
+];
+const nameOf = ({ width, height, insets }: Screen) =>
+  insets ? `切り欠きのある${width}×${height}px` : `${width}px`;
+
+/** 切り欠きに入った部品、横スクロール、欠けた文字、44px未満の部品、4.5:1未満の文字、青いボタンの数を調べる */
 const inspect = (page: Page) =>
   page.evaluate(() => {
     const problems: string[] = [];
     const root = document.documentElement;
     if (root.scrollWidth > root.clientWidth) problems.push(`横スクロール ${root.scrollWidth}`);
+    for (const el of document.querySelectorAll('.panel, .list, .today'))
+      if (el.scrollWidth > el.clientWidth)
+        problems.push(`中の横スクロール ${el.scrollWidth}/${el.clientWidth} ${el.className}`);
 
     const channels = (color: string) => (color.match(/[\d.]+/g) ?? []).map(Number);
     const luminance = (color: string) => {
@@ -51,6 +70,13 @@ const inspect = (page: Page) =>
       return 'rgb(255, 255, 255)';
     };
 
+    const probe = document.createElement('div');
+    probe.style.cssText =
+      'position: fixed; right: env(safe-area-inset-right); left: env(safe-area-inset-left)';
+    root.append(probe);
+    const safe = probe.getBoundingClientRect();
+    probe.remove();
+
     for (const el of document.querySelectorAll<HTMLElement>('#root *')) {
       const box = el.getBoundingClientRect();
       const label = `${el.tagName}.${el.className} ${el.textContent?.slice(0, 12)}`;
@@ -59,6 +85,12 @@ const inspect = (page: Page) =>
         problems.push(`小さい ${box.width}x${box.height} ${label}`);
       if (box.right > innerWidth + 0.5 || box.left < -0.5) problems.push(`はみ出し ${label}`);
       const hasText = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent?.trim());
+      // 背景と区切りの線は、端まで届いてよい
+      if (
+        (hasText || el.matches('button, input, img, svg, [role="dialog"]')) &&
+        (box.right > safe.right + 0.5 || box.left < safe.left - 0.5)
+      )
+        problems.push(`切り欠き ${Math.round(box.left)}–${Math.round(box.right)} ${label}`);
       if (!hasText && !el.matches('input')) continue;
       // 文を書く欄は1行で、長い文は欄の中で横に動く
       if (
@@ -75,19 +107,21 @@ const inspect = (page: Page) =>
     return problems;
   });
 
-for (const width of [360, 768, 899, 900, 1024, 1440]) {
-  test(`${width}px: 主な状態のどれでも、はみ出し、欠け、小さい部品、薄い文字がない`, async ({
+for (const screen of screens(360, 768, 899, 900, 1024, 1440)) {
+  const { width, height, insets } = screen;
+  test(`${nameOf(screen)}: 主な状態のどれでも、はみ出し、欠け、小さい部品、薄い文字がない`, async ({
     page,
   }) => {
     test.setTimeout(60_000);
     // 色が変わる途中を測らない
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await page.setViewportSize({ width, height: 740 });
+    await page.setViewportSize({ width, height });
+    await setInsets(page, insets);
     const check = async (state: string) => {
       expect(await inspect(page), state).toEqual([]);
     };
 
-    await page.goto('/');
+    await page.goto('./');
     await check('何もない');
     await page.getByRole('button', { name: '追加' }).click();
     await check('名前が空');
@@ -107,7 +141,7 @@ for (const width of [360, 768, 899, 900, 1024, 1440]) {
     await timeField(page).fill('あ');
     await page.keyboard.press('Enter');
     await check('直すときの間違い');
-    await page.locator('.veil').click({ position: { x: 5, y: 730 } });
+    await page.locator('.veil').click({ position: { x: 5, y: height - 10 } });
     await expect(page.locator('.toast')).toBeVisible();
     await check('知らせ');
 
@@ -128,13 +162,15 @@ for (const width of [360, 768, 899, 900, 1024, 1440]) {
   });
 }
 
-for (const width of [360, 768, 899, 900, 1024, 1440]) {
-  test(`${width}px: 予定と時間割のどの状態でも、はみ出し、欠け、小さい部品、薄い文字がない`, async ({
+for (const screen of screens(360, 768, 899, 900, 1024, 1440)) {
+  const { width, height, insets } = screen;
+  test(`${nameOf(screen)}: 予定と時間割のどの状態でも、はみ出し、欠け、小さい部品、薄い文字がない`, async ({
     page,
   }) => {
     test.setTimeout(60_000);
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await page.setViewportSize({ width, height: 740 });
+    await page.setViewportSize({ width, height });
+    await setInsets(page, insets);
     const check = async (state: string) => {
       expect(await inspect(page), state).toEqual([]);
     };
@@ -163,6 +199,8 @@ for (const width of [360, 768, 899, 900, 1024, 1440]) {
     await expect(page.getByRole('alert')).toBeVisible();
     await check('時刻の間違い');
     await textField(page).fill('');
+    // 低い画面では、開いた部品が一覧を隠している
+    await page.keyboard.press('Escape');
 
     await page.locator('#name-event-2').click();
     await check('予定を直す');
@@ -185,13 +223,15 @@ for (const width of [360, 768, 899, 900, 1024, 1440]) {
   });
 }
 
-for (const width of [360, 768, 899, 900, 1024, 1440]) {
-  test(`${width}px: 選んだもののどの状態でも、はみ出し、欠け、小さい部品、薄い文字がない`, async ({
+for (const screen of screens(360, 768, 899, 900, 1024, 1440)) {
+  const { width, height, insets } = screen;
+  test(`${nameOf(screen)}: 選んだもののどの状態でも、はみ出し、欠け、小さい部品、薄い文字がない`, async ({
     page,
   }) => {
     test.setTimeout(60_000);
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await page.setViewportSize({ width, height: 740 });
+    await page.setViewportSize({ width, height });
+    await setInsets(page, insets);
     const check = async (state: string) => {
       await showView(page, 'やりたいこと');
       expect(await inspect(page), `${state}、一覧`).toEqual([]);
@@ -250,13 +290,15 @@ for (const width of [360, 768, 899, 900, 1024, 1440]) {
   });
 }
 
-for (const width of [360, 768, 899, 900, 1024, 1440]) {
-  test(`${width}px: 完了、手で決めた、横並び、確定のどの状態でも、はみ出し、欠け、小さい部品、薄い文字がない`, async ({
+for (const screen of screens(360, 768, 899, 900, 1024, 1440)) {
+  const { width, height, insets } = screen;
+  test(`${nameOf(screen)}: 完了、手で決めた、横並び、確定のどの状態でも、はみ出し、欠け、小さい部品、薄い文字がない`, async ({
     page,
   }) => {
     test.setTimeout(90_000);
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await page.setViewportSize({ width, height: 740 });
+    await page.setViewportSize({ width, height });
+    await setInsets(page, insets);
     /** 項目の中の部品が、面からはみ出したり、重なったりしていないか */
     const crowded = () =>
       page.evaluate(() => {
@@ -355,13 +397,15 @@ for (const width of [360, 768, 899, 900, 1024, 1440]) {
   });
 }
 
-for (const width of [360, 768, 899, 900, 1024, 1199, 1200, 1440]) {
-  test(`${width}px: くり返しのどの状態でも、はみ出し、欠け、小さい部品、薄い文字がない`, async ({
+for (const screen of screens(360, 768, 899, 900, 1024, 1199, 1200, 1440)) {
+  const { width, height, insets } = screen;
+  test(`${nameOf(screen)}: くり返しのどの状態でも、はみ出し、欠け、小さい部品、薄い文字がない`, async ({
     page,
   }) => {
     test.setTimeout(60_000);
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await page.setViewportSize({ width, height: 740 });
+    await page.setViewportSize({ width, height });
+    await setInsets(page, insets);
     const check = async (state: string) => {
       expect(await inspect(page), state).toEqual([]);
     };
@@ -369,8 +413,9 @@ for (const width of [360, 768, 899, 900, 1024, 1199, 1200, 1440]) {
     await openWithItems(page, 10);
     await textField(page).fill('洗濯');
     await check('名前だけ');
-    const { height = 999 } = (await page.locator('.add .panel').boundingBox()) ?? {};
-    if (width >= 900) expect(height).toBeLessThanOrEqual(72);
+    const panel = await page.locator('.add .panel').boundingBox();
+    // 切り欠きの分だけ左の列が細いと、部品が2行になる
+    if (width >= 900 && !insets) expect(panel?.height).toBeLessThanOrEqual(72);
     await repeatSwitch.click();
     await check('毎日');
     await page.getByRole('button', { name: '曜日を選び直す' }).click();
@@ -397,13 +442,15 @@ for (const width of [360, 768, 899, 900, 1024, 1199, 1200, 1440]) {
   });
 }
 
-for (const width of [360, 768, 899, 900, 1024, 1440]) {
-  test(`${width}px: 新しい日の案内とリセットのどの状態でも、はみ出し、欠け、小さい部品、薄い文字がない`, async ({
+for (const screen of screens(360, 768, 899, 900, 1024, 1440)) {
+  const { width, height, insets } = screen;
+  test(`${nameOf(screen)}: 新しい日の案内とリセットのどの状態でも、はみ出し、欠け、小さい部品、薄い文字がない`, async ({
     page,
   }) => {
     test.setTimeout(60_000);
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await page.setViewportSize({ width, height: 740 });
+    await page.setViewportSize({ width, height });
+    await setInsets(page, insets);
     const check = async (state: string) => {
       await showView(page, 'やりたいこと');
       expect(await inspect(page), `${state}、一覧`).toEqual([]);
@@ -473,7 +520,9 @@ test('名前だけを書いているとき、開く部品は PC で72px以下。
 
 test('一覧の途中で、直す、削除、元に戻すをしても、位置が変わらない', async ({ page }) => {
   await openWithItems(page, 50);
-  await scrollTo(page, 600);
+  // 押す行が画面の端に近いと、Playwright が押す前に自分でスクロールする。
+  // フォントで行の高さが変わっても、端から離れている所で確かめる
+  await scrollTo(page, 640);
   const row = page.locator('[data-id="seed-20"]');
   const top = async () => Math.round((await row.boundingBox())?.y ?? NaN);
   const before = await top();
@@ -481,12 +530,12 @@ test('一覧の途中で、直す、削除、元に戻すをしても、位置�
   await row.getByRole('button').first().click();
   await page.getByRole('button', { name: '長くする' }).click();
   await page.keyboard.press('Escape');
-  expect(await scrollTop(page)).toBe(600);
+  expect(await scrollTop(page)).toBe(640);
   await page.getByRole('button', { name: '元に戻す' }).click();
   expect(await top()).toBe(before);
 
   await page.getByRole('button', { name: '項目21を削除' }).click();
-  expect(await scrollTop(page)).toBe(600);
+  expect(await scrollTop(page)).toBe(640);
   await page.getByRole('button', { name: '元に戻す' }).click();
   expect(await top()).toBe(before);
 });
@@ -500,7 +549,7 @@ test('一覧の途中を見ているときに別のタブで書いても、見�
   const row = page.locator('[data-id="seed-20"]');
   const before = await row.boundingBox();
   const other = await context.newPage();
-  await other.goto('/');
+  await other.goto('./');
   await textField(other).fill('別のタブ');
   await other.keyboard.press('Enter');
   await expect(rows(page)).toHaveCount(51);
@@ -573,7 +622,7 @@ test('キーボードが出ていても、知らせはその上に出る', async
 });
 
 test('読み取った言葉の面が、欄の文字と同じ場所にある', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('./');
   await textField(page).fill('洗濯 40分');
   const { mark, start } = await page.evaluate(() => {
     const input = document.querySelector<HTMLInputElement>('.add input');
@@ -608,7 +657,7 @@ test('直しているとき、名前が2行になっても、編集の場所は�
 
 test('横向きのスマホでキーボードが出たときも、書く部品の一番下まで手が届く', async ({ page }) => {
   await page.setViewportSize({ width: 740, height: 360 });
-  await page.goto('/');
+  await page.goto('./');
   await textField(page).fill('映画の感想 40分');
   await showKeyboard(page, 195);
   const restore = page.getByRole('button', { name: '「40分」を名前に戻す' });

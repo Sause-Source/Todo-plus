@@ -52,7 +52,7 @@ const DAY: SeedEvent[] = [
 
 test('R3・R9: 予定を書いて、直して、削除した結果が、開き直しても残る', async ({ page }) => {
   await page.clock.install({ time: NOW });
-  await page.goto('/');
+  await page.goto('./');
 
   // 続けて書く
   await textField(page).fill('朝会 9:30-10:00');
@@ -106,7 +106,7 @@ test('R3・R12: 毎日の予定は、部品だけなら6手で書ける。続け
   page,
 }) => {
   await page.clock.install({ time: NOW });
-  await page.goto('/');
+  await page.goto('./');
   const steps = [
     () => textField(page).fill('昼食'),
     () => clockSwitch(page).click(),
@@ -204,9 +204,9 @@ test('R9: 片方のタブで使える時間を変え、もう片方で書いて�
   context,
 }) => {
   await context.clock.setFixedTime(NOW);
-  await page.goto('/');
+  await page.goto('./');
   const other = await context.newPage();
-  await other.goto('/');
+  await other.goto('./');
   await showView(page, '今日やること');
   await dayEnd(page).fill('20:00');
   await textField(other).fill('洗濯 40分');
@@ -444,7 +444,7 @@ test('見ている時刻より前に予定が増えても、減っても、見�
   const before = (await boxOf(line)).y;
 
   const other = await context.newPage();
-  await other.goto('/');
+  await other.goto('./');
   await textField(other).fill('短い予定 9:30-9:35');
   await other.keyboard.press('Enter');
   await expect(blocks(page)).toHaveCount(4);
@@ -457,7 +457,7 @@ test('見ている時刻より前に予定が増えても、減っても、見�
 
 test('キーボードだけで、予定を書く、直す、外す、戻す、元に戻すができる', async ({ page }) => {
   await page.clock.install({ time: NOW });
-  await page.goto('/');
+  await page.goto('./');
   const { keyboard } = page;
   /** 目当ての部品まで Tab で進む */
   const tabTo = async (target: Locator) => {
@@ -559,7 +559,7 @@ test.describe('スマホの2つの画面', () => {
   });
 
   test('書いている間とキーボードが出ている間は、切り替えを隠す', async ({ page }) => {
-    await page.goto('/');
+    await page.goto('./');
     const nav = page.getByRole('navigation');
     await expect(nav).toBeInViewport({ ratio: 1 });
     await textField(page).fill('洗濯');

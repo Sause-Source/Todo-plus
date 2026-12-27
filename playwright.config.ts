@@ -1,9 +1,13 @@
 import { defineConfig } from '@playwright/test';
 
-const url = 'http://localhost:4173';
+// 公開先と同じ置き場所で確かめる
+const url = 'http://localhost:4173/PersonalizedTodo/';
+const preview = 'npm run preview -- --port 4173 --strictPort';
 
 export default defineConfig({
   testDir: 'tests/e2e',
+  // 絵を比べるのは、アイコンだけ（icons.spec.ts）
+  snapshotPathTemplate: 'public/{arg}{ext}',
   forbidOnly: !!process.env.CI,
   // 並列が多いと、Chrome の起動や応答が止まり、関係のないテストが落ちる
   workers: 2,
@@ -21,7 +25,8 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: 'npm run build && npm run preview -- --port 4173 --strictPort',
+    // Actions では、先にビルドしたものを確かめ、そのまま公開する
+    command: process.env.CI ? preview : `npm run build && ${preview}`,
     url,
     reuseExistingServer: false,
   },

@@ -28,7 +28,7 @@ test('R2・R12: 毎日することを書くのは3手、毎日の予定は6手�
   page,
 }) => {
   await page.clock.install({ time: NOW });
-  await page.goto('/');
+  await page.goto('./');
   /** 手順を行い、手数を数える。1つが1手 */
   const take = async (limit: number, steps: (() => Promise<unknown>)[]) => {
     for (const step of steps) await step();
@@ -71,7 +71,7 @@ test('R2・R9: 一度書けば、選んでも完了しても残り、開き直�
   page,
 }) => {
   await page.clock.install({ time: NOW });
-  await page.goto('/');
+  await page.goto('./');
   await write(page, '洗濯 40分 水土');
   await write(page, '買い物 45分');
   await pick(page, '買い物').click();
@@ -153,12 +153,12 @@ test('R9・R13: 片方のタブで完了にし、もう片方で曜日を消し�
   context,
 }) => {
   await page.clock.install({ time: NOW });
-  await page.goto('/');
+  await page.goto('./');
   await write(page, '洗濯 40分 毎日');
   await nameButton(page, '洗濯').click();
   const other = await context.newPage();
   await other.clock.install({ time: NOW });
-  await other.goto('/');
+  await other.goto('./');
   await showView(other, '今日やること');
   await other.getByRole('checkbox', { name: '洗濯を完了にする' }).click();
   await expect(rows(page).first()).toContainText('完了');
@@ -173,7 +173,7 @@ test('R12: キーボードだけで、くり返すことを書く、曜日を直
   page,
 }) => {
   await page.clock.install({ time: NOW });
-  await page.goto('/');
+  await page.goto('./');
   /** Tab で、その部品まで進む */
   const tabTo = async (role: 'switch' | 'checkbox' | 'button', name: string) => {
     const target = page.getByRole(role, { name, exact: true });

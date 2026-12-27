@@ -10,7 +10,7 @@ export const LONG_NAME =
 
 /** `count` 件を書いた状態で開く。名前は、上から「項目1」「項目2」… */
 export async function openWithItems(page: Page, count: number) {
-  await page.goto('/');
+  await page.goto('./');
   await page.evaluate(
     ({ count, longName }) => {
       const items = Array.from({ length: count }, (_, i) => ({
@@ -99,3 +99,37 @@ export async function showView(page: Page, name: 'やりたいこと' | '今日�
 /** 時間割の中の予定 */
 export const blocks = (page: Page) =>
   page.getByRole('list', { name: '時間割' }).getByRole('listitem');
+
+/** 時計の帯、ホームバー、横向きの切り欠きの幅 */
+export interface Insets {
+  top?: number;
+  right?: number;
+  bottom?: number;
+  left?: number;
+}
+
+/** 画面の端が隠れる端末に見せかける */
+export async function setInsets(
+  page: Page,
+  { top = 0, right = 0, bottom = 0, left = 0 }: Insets = {},
+) {
+  const chrome = await page.context().newCDPSession(page);
+  await chrome.send('Emulation.setSafeAreaInsetsOverride', {
+    insets: {
+      top,
+      topMax: top,
+      right,
+      rightMax: right,
+      bottom,
+      bottomMax: bottom,
+      left,
+      leftMax: left,
+    },
+  });
+}
+
+/** 横向きの iPhone。小さいほうは1画面ずつ、大きいほうは2列になる */
+export const LANDSCAPE = [
+  { width: 844, height: 390, insets: { left: 59, right: 59, bottom: 21 } },
+  { width: 932, height: 430, insets: { left: 59, right: 59, bottom: 21 } },
+];

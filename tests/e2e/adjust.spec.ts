@@ -4,10 +4,12 @@ import {
   blocks,
   EVERY_DAY,
   isPhone,
+  LANDSCAPE,
   openWithEvents,
   openWithItems,
   NOW,
   rows,
+  setInsets,
   type SeedEvent,
   showView,
   textField,
@@ -57,10 +59,10 @@ const openChosen = async (page: Page, texts: string[], now?: Date, events = DAY)
 const settled = (page: Page) => page.waitForTimeout(350);
 
 /** 指か、マウスで引く。`move` は、押した所からの高さ */
-async function grab(page: Page, target: Locator) {
+async function grab(page: Page, target: Locator, byTouch = isPhone(page)) {
   const box = await boxOf(target);
   const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
-  if (!isPhone(page)) {
+  if (!byTouch) {
     await page.mouse.move(x, y);
     await page.mouse.down();
     return {
@@ -360,7 +362,7 @@ test('R14: 確定したタブと、別のタブで同時に変えても、確定
   await textField(page).fill('散歩 5分');
   await page.keyboard.press('Enter');
   const other = await context.newPage();
-  await other.goto('/');
+  await other.goto('./');
   await showView(page, '今日やること');
   await Promise.all([
     page.getByRole('button', { name: '予定を確定' }).click(),
@@ -461,3 +463,85 @@ test('R12: 200件あっても、完了と矢印キーに、すぐに応える', 
   await showView(page, 'やりたいこと');
   await expect(rows(page).first()).toContainText('完了');
 });
+
+for (const { width, height, insets } of LANDSCAPE) {
+  test.describe(`切り欠きのある${width}×${height}px`, () => {
+    test.use({ viewport: { width, height } });
+    test.beforeEach(({ page }) => setInsets(page, insets));
+
+    test('R5: 左の時刻を引くと、引いた分だけ動く。引いた後も、切り欠きに重ならない', async ({
+      page,
+      hasTouch,
+    }) => {
+      await openChosen(page, ['洗濯 60分']);
+      const target = handle(page, '洗濯');
+      // 固定した部分に隠れず、下の端にも近くない所まで動かす
+      await target.evaluate((el) => {
+        const list = document.querySelector('.today');
+        const isTwoColumns = window.innerWidth >= 900;
+        const top = (isTwoColumns ? list : document.querySelector('.top'))?.getBoundingClientRect();
+        const scroller = isTwoColumns ? list : document.documentElement;
+        const edge = (isTwoColumns ? top?.top : top?.bottom) ?? 0;
+        scroller?.scrollBy(0, el.getBoundingClientRect().top - edge - 4);
+      });
+      const before = await boxOf(target);
+      expect(before.x).toBeGreaterThanOrEqual(insets.left);
+      const hold = await grab(page, target, hasTouch);
+      // 1時間は66px
+      await hold.move(66);
+      await expect(target).toContainText('12:00');
+      const during = await boxOf(target);
+      expect(during.y - before.y).toBeCloseTo(66, 0);
+      expect(during.x).toBe(before.x);
+      await hold.release();
+      await expect(toast(page)).toContainText('「洗濯」を12:00に動かしました');
+    });
+
+    test('R5: 重なった予定は、後から置いたほうが右。切り欠きの間に、同じ幅で並ぶ', async ({
+      page,
+    }) => {
+      await openWithEvents(page, [
+        { name: '一', start: at(12), minutes: 60 },
+        { name: '二', start: at(12, 10), minutes: 60 },
+        { name: '三', start: at(12, 20), minutes: 60 },
+      ]);
+      await showView(page, '今日やること');
+      const [one, two, three] = [
+        await boxOf(block(page, '一')),
+        await boxOf(block(page, '二')),
+        await boxOf(block(page, '三')),
+      ];
+      expect(one.x).toBeGreaterThanOrEqual(insets.left);
+      expect(two.x).toBeGreaterThanOrEqual(one.right - 1);
+      expect(three.x).toBeGreaterThanOrEqual(two.right - 1);
+      expect(three.right).toBeLessThanOrEqual(width - insets.right);
+      expect(two.width).toBeCloseTo(one.width, 0);
+      expect(three.width).toBeCloseTo(one.width, 0);
+    });
+
+    test('R12: 見ている時刻より前に予定が増えても、見ている時刻は同じ高さに残る', async ({
+      page,
+      context,
+    }) => {
+      await openWithEvents(page, DAY);
+      await showView(page, '今日やること');
+      await page.evaluate(() => {
+        const scroller =
+          window.innerWidth < 900 ? document.documentElement : document.querySelector('.today');
+        if (scroller) scroller.scrollTop = 420;
+      });
+      const line = page.locator('.hour', { hasText: '17:00' });
+      const before = (await boxOf(line)).y;
+      const other = await context.newPage();
+      await other.goto('./');
+      await textField(other).fill('短い 11:00-11:05');
+      await other.keyboard.press('Enter');
+      await textField(other).fill('短い2 11:05-11:10');
+      await other.keyboard.press('Enter');
+      await expect(blocks(page)).toHaveCount(4);
+      // スクロールの位置は1px単位なので、2件分の端数が出る
+      expect(Math.abs((await boxOf(line)).y - before)).toBeLessThan(1.5);
+      expect(await scrollTop(page)).not.toBe(420);
+    });
+  });
+}
