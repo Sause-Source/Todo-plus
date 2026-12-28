@@ -5,7 +5,7 @@ import { extname, join } from 'node:path';
 import { build } from 'vite';
 
 /** 公開先と同じ置き場所 */
-export const BASE = '/PersonalizedTodo/';
+export const BASE = '/Todo-plus/';
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',

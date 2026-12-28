@@ -1,7 +1,7 @@
 import { defineConfig } from '@playwright/test';
 
 // 公開先と同じ置き場所で確かめる
-const url = 'http://localhost:4173/PersonalizedTodo/';
+const url = 'http://localhost:4173/Todo-plus/';
 const preview = 'npm run preview -- --port 4173 --strictPort';
 
 export default defineConfig({

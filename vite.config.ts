@@ -37,7 +37,7 @@ function listFilesForOffline(): Plugin {
 
 export default defineConfig({
   // GitHub Pages では、リポジトリの名前の下に置かれる
-  base: '/PersonalizedTodo/',
+  base: '/Todo-plus/',
   plugins: [react(), listFilesForOffline()],
   build: {
     rolldownOptions: {

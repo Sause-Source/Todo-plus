@@ -98,7 +98,7 @@ developer が準備の工程で上から順に行い、結果をこのファイ�
 - 内容を変える前には、必ず `startDay`（`src/todo/reset.ts`）を通す。新しい日の案内を出すかは、そこで決まる。画面では `App.tsx` の `operate` が行う。テストで日をまたぐときも、先に呼ぶ。
 - 1日の最初のリセットと、リセットの「元に戻す」は、変えた時刻に「いま」ではなく、前の値のすぐ後を使う。古い内容の端末が、ほかの端末の変更に勝たないようにするため。`now` に直さない。
 - 描き直しの前後で位置を保つときは、前の位置を `BeforeDraw`（`src/ui/BeforeDraw.ts`）で、描く直前に読む。描いた後では、中身が短くなった分だけ、ブラウザに位置を詰められている。`scroll` イベントで覚えた値は、届くのが遅れて古いことがある。
-- 画面は、公開先と同じ `/PersonalizedTodo/` の下で動く（`vite.config.ts` の `base`）。e2e で開くときは `page.goto('./')` と書く。`'/'` では開けない。ビルドした画面は `npm run build && npm run preview` で開く。
+- 画面は、公開先と同じ `/Todo-plus/` の下で動く（`vite.config.ts` の `base`）。e2e で開くときは `page.goto('./')` と書く。`'/'` では開けない。ビルドした画面は `npm run build && npm run preview` で開く。
 - Service Worker は `src/offline/sw.ts`。型の設定だけ `tsconfig.sw.json` に分けてある。公開する全ファイルの名前と中身の値は、ビルドのときに `vite.config.ts` が書き込むので、ファイルを足しても手で直す所はない。
 - Service Worker は `npm run dev` では動かない。`npm run preview` を自分のブラウザで開くと登録され、次からは1つ前にビルドしたものが先に出る。直したものは、もう一度開くと出る。
 - 新しい版への切り替わり、通信なし、公開の途中は、`tests/helpers/site.ts` で確かめる。同じ設定で2つの版をビルドし、GitHub Pages と同じように配る。`npm run preview` は、ないファイルにも画面を返すので、404 は分からない。通信がないときの読み込みを確かめるときは `cache: 'reload'` を付ける。付けないと、ブラウザの10分のキャッシュが答えて、間違いを見落とす。
