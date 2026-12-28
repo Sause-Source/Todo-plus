@@ -1629,19 +1629,14 @@ nav [aria-current] {
     right: var(--gutter);
     left: var(--gutter);
     padding: 7px var(--space-m);
-    container-type: inline-size;
   }
 
-  /* 横向きの切り欠きの分だけ、左の列が細いとき。幅900pxの画面では474px */
-  @container (width < 474px) {
-    .parts-line,
-    .weekdays-line {
-      flex-wrap: wrap;
-    }
-  }
-
+  /* 1行に入る幅は端末のフォントで変わるので、数字で決めず、入らないときだけ折り返す */
   .parts-line {
     display: flex;
+    flex-wrap: wrap;
+    /* 右端のスイッチは、絵の右に7pxの空き（48pxと34pxの差の半分）がある。その分は枠の余白に重ねる */
+    margin-right: -7px;
     gap: 0 clamp(16px, (100vw - var(--safe-left) - var(--safe-right) - 780px) / 8, 28px);
     white-space: nowrap;
   }
@@ -1679,6 +1674,7 @@ nav [aria-current] {
 
   .weekdays-line {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-s);
   }

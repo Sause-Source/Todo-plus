@@ -104,5 +104,6 @@ developer が準備の工程で上から順に行い、結果をこのファイ�
 - 新しい版への切り替わり、通信なし、公開の途中は、`tests/helpers/site.ts` で確かめる。同じ設定で2つの版をビルドし、GitHub Pages と同じように配る。`npm run preview` は、ないファイルにも画面を返すので、404 は分からない。通信がないときの読み込みを確かめるときは `cache: 'reload'` を付ける。付けないと、ブラウザの10分のキャッシュが答えて、間違いを見落とす。
 - アイコンの PNG は `ai-docs/design/app-icon.svg` から作る。元の絵を変えたら `npm run test:e2e -- tests/e2e/icons.spec.ts --project=pc --update-snapshots` で作り直す。ほかのテストは、絵を比べない。
 - 端末の時計の帯、ホームバー、横向きの切り欠きの幅は、CSS の `--safe-top`、`--safe-bottom`、`--safe-left`、`--safe-right`（`tokens.css`）を使う。`getVisibleArea` は、それを除いた範囲を返す。`position: fixed` の部品は `.app` の余白が効かないので、自分で避ける。e2e では `setInsets` と `LANDSCAPE`（`tests/helpers/e2e.ts`）で試せる。
+- 文字の幅は端末のフォントで変わる。折り返すかどうかを、このPCのフォントで測った数字で決めない（Actions の Noto Sans CJK JP は幅が広く、それで落ちた）。
 - 横向きのスマホのような低い画面では、Playwright が押す前に自分でスクロールし、引く動きも端の自動スクロールに入りやすい。位置を比べるテストでは、部品を端から離しておく。
 - GitHub Actions は `.github/workflows/publish.yml`。`CI` があると、e2e はビルドをせず、先に作った `dist/` を確かめる。手元で `CI` を付けて動かすときは、先に `npm run build` をする。

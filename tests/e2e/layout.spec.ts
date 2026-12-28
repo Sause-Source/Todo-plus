@@ -414,8 +414,10 @@ for (const screen of screens(360, 768, 899, 900, 1024, 1199, 1200, 1440)) {
     await textField(page).fill('洗濯');
     await check('名前だけ');
     const panel = await page.locator('.add .panel').boundingBox();
-    // 切り欠きの分だけ左の列が細いと、部品が2行になる
-    if (width >= 900 && !insets) expect(panel?.height).toBeLessThanOrEqual(72);
+    // 切り欠きの分だけ左の列が細いと、部品が2行になる。
+    // 900pxでは、文字の幅が広い Actions（Linux）のフォントでも2行になる
+    const isOneLine = !insets && (width > 900 || (width === 900 && process.platform === 'win32'));
+    if (isOneLine) expect(panel?.height).toBeLessThanOrEqual(72);
     await repeatSwitch.click();
     await check('毎日');
     await page.getByRole('button', { name: '曜日を選び直す' }).click();
